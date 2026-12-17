@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -33,15 +32,20 @@ function normalizeCategory(value) {
   const raw = String(value || "").toLowerCase();
 
   if (/florist|bunga|flower|hadiah/.test(raw)) return "Florist & Hadiah";
-  if (/makanan|kuliner|food|fnb|bakery|catering|seblak|soto|lumpia/.test(raw)) {
+
+  if (
+    /makanan|kuliner|food|fnb|bakery|catering|seblak|soto|lumpia/.test(raw)
+  ) {
     return "Makanan & Minuman";
   }
+
   if (/minuman|drink|beverage|kopi|teh/.test(raw)) return "Minuman";
   if (/fashion|busana|pakaian|baju/.test(raw)) return "Fashion";
   if (/kerajinan|kriya|handmade/.test(raw)) return "Kerajinan";
   if (/kecantikan|beauty|salon|skincare/.test(raw)) return "Kecantikan";
   if (/pertanian|petani|kebun|tanaman/.test(raw)) return "Pertanian";
   if (/perdagangan|toko|retail|dagang/.test(raw)) return "Perdagangan";
+
   if (/jasa|fotokopi|fotocopy|percetakan|printing|service/.test(raw)) {
     return "Jasa";
   }
@@ -77,6 +81,68 @@ export default function PetaUMKMPage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Semua");
   const [selected, setSelected] = useState(null);
+
+  // Informasi akun untuk menentukan menu yang boleh ditampilkan.
+  const [user, setUser] = useState(null);
+  const [userRole, setUserRole] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadUserRole(currentUser) {
+      if (!currentUser) {
+        if (active) {
+          setUserRole("");
+        }
+        return;
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", currentUser.id)
+        .maybeSingle();
+
+      if (!active) return;
+
+      if (profileError) {
+        console.error("Gagal memuat role pengguna:", profileError);
+        setUserRole("");
+      } else {
+        setUserRole(profile?.role || "");
+      }
+    }
+
+    async function initializeUser() {
+      const { data, error: authError } = await supabase.auth.getUser();
+
+      if (!active) return;
+
+      const currentUser = !authError ? data?.user || null : null;
+
+      setUser(currentUser);
+      await loadUserRole(currentUser);
+    }
+
+    initializeUser();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+
+      const currentUser = session?.user || null;
+
+      setUser(currentUser);
+
+      Promise.resolve().then(() => loadUserRole(currentUser));
+    });
+
+    return () => {
+      active = false;
+      subscription?.unsubscribe();
+    };
+  }, []);
 
   const loadBusinesses = useCallback(async () => {
     setLoading(true);
@@ -122,6 +188,7 @@ export default function PetaUMKMPage() {
       ];
 
       const seenNames = new Set();
+
       const unique = combined.filter((item) => {
         const name = item.name.toLowerCase().replace(/\s+/g, " ").trim();
 
@@ -207,6 +274,7 @@ export default function PetaUMKMPage() {
                   lat: result.lat,
                   lng: result.lng,
                 };
+
                 cache[key] = found[key];
               }
             }
@@ -296,18 +364,33 @@ export default function PetaUMKMPage() {
             <Link href="/" className="text-slate-500 hover:text-blue-800">
               Beranda
             </Link>
+
             <Link href="/umkm" className="text-slate-500 hover:text-blue-800">
               Jelajahi UMKM
             </Link>
+
             <Link href="/peta-umkm" className="text-blue-800">
               Peta UMKM
             </Link>
-            <Link
-              href="/kolaborasi"
-              className="text-slate-500 hover:text-blue-800"
-            >
-              Kolaborasi
-            </Link>
+
+            {/* Menu khusus pemilik UMKM */}
+            {user && userRole === "pemilik_umkm" && (
+              <>
+                <Link
+                  href="/kolaborasi"
+                  className="text-slate-500 hover:text-blue-800"
+                >
+                  Kolaborasi
+                </Link>
+
+                <Link
+                  href="/asisten"
+                  className="text-slate-500 hover:text-blue-800"
+                >
+                  Asisten AI
+                </Link>
+              </>
+            )}
           </nav>
         </div>
       </header>
@@ -342,6 +425,7 @@ export default function PetaUMKMPage() {
             <span className="mb-2 block text-xs font-bold text-slate-600">
               Cari usaha atau lokasi
             </span>
+
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -354,6 +438,7 @@ export default function PetaUMKMPage() {
             <span className="mb-2 block text-xs font-bold text-slate-600">
               Kategori
             </span>
+
             <select
               value={category}
               onChange={(event) => setCategory(event.target.value)}
@@ -412,13 +497,17 @@ export default function PetaUMKMPage() {
             </div>
 
             {loading ? (
-              <p className="p-5 text-sm text-slate-500">Memuat data UMKM...</p>
+              <p className="p-5 text-sm text-slate-500">
+                Memuat data UMKM...
+              </p>
             ) : geocoding ? (
               <div className="p-5">
                 <p className="text-sm font-semibold text-slate-700">
                   Menentukan koordinat alamat...
                 </p>
+
                 <p className="mt-2 text-xs text-slate-500">{progress}</p>
+
                 <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
                   <div className="h-full w-1/2 animate-pulse rounded-full bg-blue-600" />
                 </div>
@@ -426,12 +515,15 @@ export default function PetaUMKMPage() {
             ) : filteredBusinesses.length === 0 ? (
               <div className="p-6 text-center">
                 <div className="text-3xl">⌖</div>
+
                 <p className="mt-3 font-bold text-slate-800">
                   Belum ada lokasi yang ditemukan
                 </p>
+
                 <p className="mt-2 text-sm leading-6 text-slate-500">
                   Coba kata kunci lain atau periksa kelengkapan alamat usaha.
                 </p>
+
                 <button
                   type="button"
                   onClick={loadBusinesses}
@@ -455,13 +547,16 @@ export default function PetaUMKMPage() {
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-lg">
                         📍
                       </span>
+
                       <span className="min-w-0 flex-1">
                         <span className="block font-bold text-[#10264a]">
                           {item.name}
                         </span>
+
                         <span className="mt-1 block text-xs font-semibold text-blue-700">
                           {item.category}
                         </span>
+
                         <span className="mt-2 block text-xs leading-5 text-slate-500">
                           {item.location}
                         </span>
@@ -485,13 +580,16 @@ export default function PetaUMKMPage() {
                 <h2 className="text-2xl font-black text-[#10264a]">
                   {selectedBusiness.name}
                 </h2>
+
                 <p className="mt-1 text-sm font-semibold text-blue-800">
                   {selectedBusiness.category}
                 </p>
+
                 <p className="mt-3 text-sm leading-7 text-slate-600">
                   {selectedBusiness.description ||
                     "Deskripsi usaha belum tersedia."}
                 </p>
+
                 <p className="mt-3 text-sm leading-6 text-slate-600">
                   <strong className="text-slate-800">Alamat:</strong>{" "}
                   {selectedBusiness.location}
@@ -507,6 +605,7 @@ export default function PetaUMKMPage() {
                 >
                   Petunjuk arah ↗
                 </a>
+
                 <button
                   type="button"
                   onClick={() => setSelected(null)}
@@ -524,6 +623,7 @@ export default function PetaUMKMPage() {
         <p className="font-black text-[#10264a]">
           LOKARA<span className="text-blue-600">.</span>
         </p>
+
         <p className="mt-2">Usaha lokal, peluang lebih besar.</p>
       </footer>
     </main>
