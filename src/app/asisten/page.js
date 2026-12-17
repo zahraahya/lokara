@@ -1,26 +1,39 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import AccountMenu from "@/components/AccountMenu";
 import { supabase } from "@/lib/supabase";
 
-const suggestions = [
+const ownerSuggestions = [
   "Bagaimana cara meningkatkan penjualan UMKM?",
   "Buatkan strategi promosi dengan modal kecil",
   "Bagaimana mengatur keuangan usaha?",
-  "Bagaimana cara promosi lewat media sosial?",
+  "Buatkan ide konten media sosial untuk usahaku",
 ];
 
-function normalizeMarkdown(value) {
-  return String(value || "")
+const customerSuggestions = [
+  "Rekomendasikan makanan sesuai budget saya",
+  "Aku ingin mencari UMKM makanan lokal",
+  "Bantu cari makanan di daerah saya",
+  "Rekomendasikan oleh-oleh khas daerah",
+];
+
+/* Normalisasi Markdown dari respons AI */
+function normalizeMarkdown(text) {
+  return String(text || "")
     .replace(/\r\n?/g, "\n")
-    .replace(/\\([`*_{}\[\]()#+\-.!>])/g, "$1");
+    // Ubah Markdown yang dikirim dengan backslash menjadi Markdown normal.
+    .replace(/\\([*_#`])/g, "$1")
+    // Rapikan bullet yang menggunakan simbol bullet Unicode.
+    .replace(/^\s*[•●▪]\s*/gm, "- ")
+    .trim();
 }
 
-function renderInline(text, keyPrefix = "inline") {
+/* Render teks AI menjadi elemen React tanpa HTML mentah */
+function renderInline(text, keyPrefix = "") {
   const pattern =
-    /(\*\*[\s\S]+?\*\*|__[\s\S]+?__|`[^`\n]+`|\*[^*\n]+?\*|_[^_\n]+?_)/g;
+    /(\*\*[\s\S]+?\*\*|__[\s\S]+?__|(?<!\*)\*(?!\*)(?=\S)[\s\S]*?\S\*(?!\*)|(?<!_)_(?!_)(?=\S)[\s\S]*?\S_(?!_))/g;
 
   const parts = String(text).split(pattern);
 
@@ -28,303 +41,220 @@ function renderInline(text, keyPrefix = "inline") {
     const key = `${keyPrefix}-${index}`;
 
     if (
-      part.startsWith("**") &&
-      part.endsWith("**") &&
-      part.length >= 4
+      (part.startsWith("**") && part.endsWith("**")) ||
+      (part.startsWith("__") && part.endsWith("__"))
     ) {
       return (
         <strong key={key} className="font-bold text-slate-900">
-          {renderInline(part.slice(2, -2), key)}
+          {part.slice(2, -2)}
         </strong>
       );
     }
 
     if (
-      part.startsWith("__") &&
-      part.endsWith("__") &&
-      part.length >= 4
+      (part.startsWith("*") &&
+        part.endsWith("*") &&
+        !part.startsWith("**")) ||
+      (part.startsWith("_") &&
+        part.endsWith("_") &&
+        !part.startsWith("__"))
     ) {
       return (
-        <strong key={key} className="font-bold text-slate-900">
-          {renderInline(part.slice(2, -2), key)}
-        </strong>
-      );
-    }
-
-    if (
-      part.startsWith("`") &&
-      part.endsWith("`") &&
-      part.length >= 2
-    ) {
-      return (
-        <code
-          key={key}
-          className="rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[0.9em] text-blue-800"
-        >
+        <em key={key} className="italic">
           {part.slice(1, -1)}
-        </code>
+        </em>
       );
     }
 
-    if (part.startsWith("*") && part.endsWith("*") && part.length >= 2) {
-      return <em key={key}>{part.slice(1, -1)}</em>;
-    }
-
-    if (part.startsWith("_") && part.endsWith("_") && part.length >= 2) {
-      return <em key={key}>{part.slice(1, -1)}</em>;
-    }
-
-    return part;
+    return <span key={key}>{part}</span>;
   });
 }
 
+/* Menangani judul, daftar, paragraf, dan Markdown */
 function AssistantMarkdown({ text }) {
-  const markdown = normalizeMarkdown(text);
-  const lines = markdown.split("\n");
+  const normalized = normalizeMarkdown(text);
+  const lines = normalized.split("\n");
   const blocks = [];
+  let listItems = [];
+  let listType = null;
 
-  let index = 0;
-  let blockNumber = 0;
+  function flushList() {
+    if (!listItems.length) return;
 
-  const makeKey = (prefix) => {
-    blockNumber += 1;
-    return `${prefix}-${blockNumber}`;
-  };
-
-  const isBullet = (line) => /^[-*+]\s+/.test(line);
-  const isNumbered = (line) => /^\d+[.)]\s+/.test(line);
-  const isHeading = (line) => /^#{1,6}\s+/.test(line);
-  const isHorizontalRule = (line) =>
-    /^(-{3,}|\*{3,}|_{3,})$/.test(line.trim());
-
-  const isBlockStart = (line) => {
-    const value = line.trim();
-
-    return (
-      isHeading(value) ||
-      isBullet(value) ||
-      isNumbered(value) ||
-      value.startsWith(">") ||
-      value.startsWith("```") ||
-      isHorizontalRule(value)
-    );
-  };
-
-  while (index < lines.length) {
-    const line = lines[index].trim();
-
-    if (!line) {
-      index += 1;
-      continue;
-    }
-
-    if (line.startsWith("```")) {
-      index += 1;
-      const codeLines = [];
-
-      while (
-        index < lines.length &&
-        !lines[index].trim().startsWith("```")
-      ) {
-        codeLines.push(lines[index]);
-        index += 1;
-      }
-
-      if (
-        index < lines.length &&
-        lines[index].trim().startsWith("```")
-      ) {
-        index += 1;
-      }
-
-      blocks.push(
-        <pre
-          key={makeKey("code")}
-          className="overflow-x-auto rounded-xl bg-slate-900 p-4 text-xs leading-6 text-slate-100"
-        >
-          <code>{codeLines.join("\n")}</code>
-        </pre>
-      );
-
-      continue;
-    }
-
-    if (isHorizontalRule(line)) {
-      blocks.push(
-        <hr key={makeKey("rule")} className="border-slate-200" />
-      );
-
-      index += 1;
-      continue;
-    }
-
-    const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
-
-    if (headingMatch) {
-      const level = headingMatch[1].length;
-      const headingText = headingMatch[2];
-      const HeadingTag = level <= 2 ? "h3" : "h4";
-
-      blocks.push(
-        <HeadingTag
-          key={makeKey("heading")}
-          className={
-            level <= 2
-              ? "text-base font-extrabold leading-7 text-slate-900"
-              : "text-sm font-bold leading-6 text-slate-900"
-          }
-        >
-          {renderInline(headingText, `heading-${blockNumber}`)}
-        </HeadingTag>
-      );
-
-      index += 1;
-      continue;
-    }
-
-    if (isBullet(line)) {
-      const items = [];
-
-      while (index < lines.length && isBullet(lines[index].trim())) {
-        items.push(
-          lines[index].trim().replace(/^[-*+]\s+/, "")
-        );
-        index += 1;
-      }
-
-      blocks.push(
-        <ul
-          key={makeKey("list")}
-          className="ml-5 list-disc space-y-1.5"
-        >
-          {items.map((item, itemIndex) => (
-            <li key={itemIndex} className="pl-1">
-              {renderInline(item, `bullet-${blockNumber}-${itemIndex}`)}
-            </li>
-          ))}
-        </ul>
-      );
-
-      continue;
-    }
-
-    if (isNumbered(line)) {
-      const items = [];
-
-      while (index < lines.length && isNumbered(lines[index].trim())) {
-        items.push(
-          lines[index].trim().replace(/^\d+[.)]\s+/, "")
-        );
-        index += 1;
-      }
-
-      blocks.push(
-        <ol
-          key={makeKey("ordered-list")}
-          className="ml-5 list-decimal space-y-1.5"
-        >
-          {items.map((item, itemIndex) => (
-            <li key={itemIndex} className="pl-1">
-              {renderInline(item, `number-${blockNumber}-${itemIndex}`)}
-            </li>
-          ))}
-        </ol>
-      );
-
-      continue;
-    }
-
-    if (line.startsWith(">")) {
-      const quoteLines = [];
-
-      while (
-        index < lines.length &&
-        lines[index].trim().startsWith(">")
-      ) {
-        quoteLines.push(
-          lines[index].trim().replace(/^>\s?/, "")
-        );
-        index += 1;
-      }
-
-      blocks.push(
-        <blockquote
-          key={makeKey("quote")}
-          className="border-l-2 border-blue-300 pl-3 text-slate-600"
-        >
-          {quoteLines.map((quoteLine, quoteIndex) => (
-            <p key={quoteIndex}>
-              {renderInline(
-                quoteLine,
-                `quote-${blockNumber}-${quoteIndex}`
-              )}
-            </p>
-          ))}
-        </blockquote>
-      );
-
-      continue;
-    }
-
-    const paragraphLines = [line];
-    index += 1;
-
-    while (index < lines.length) {
-      const nextLine = lines[index].trim();
-
-      if (!nextLine || isBlockStart(nextLine)) {
-        break;
-      }
-
-      paragraphLines.push(nextLine);
-      index += 1;
-    }
+    const ListTag = listType === "ordered" ? "ol" : "ul";
 
     blocks.push(
-      <p key={makeKey("paragraph")} className="leading-7">
-        {renderInline(
-          paragraphLines.join(" "),
-          `paragraph-${blockNumber}`
-        )}
+      <ListTag
+        key={`list-${blocks.length}`}
+        className={`space-y-2 pl-5 ${
+          listType === "ordered" ? "list-decimal" : "list-disc"
+        }`}
+      >
+        {listItems.map((item, index) => (
+          <li key={index}>{renderInline(item, `list-${index}`)}</li>
+        ))}
+      </ListTag>
+    );
+
+    listItems = [];
+    listType = null;
+  }
+
+  lines.forEach((originalLine, index) => {
+    const line = originalLine.trim();
+
+    if (!line) {
+      flushList();
+      return;
+    }
+
+    // Judul Markdown: #, ##, ###
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+
+    if (heading) {
+      flushList();
+
+      const level = heading[1].length;
+      const headingClass =
+        level === 1
+          ? "text-lg font-extrabold text-slate-900"
+          : level === 2
+            ? "text-base font-extrabold text-slate-900"
+            : "text-sm font-bold text-slate-900";
+
+      blocks.push(
+        <h3 key={`heading-${index}`} className={headingClass}>
+          {renderInline(heading[2], `heading-${index}`)}
+        </h3>
+      );
+
+      return;
+    }
+
+    // Garis pemisah Markdown.
+    if (/^([-*_])\1{2,}$/.test(line.replace(/\s/g, ""))) {
+      flushList();
+
+      blocks.push(
+        <hr
+          key={`hr-${index}`}
+          className="my-3 border-slate-200"
+        />
+      );
+
+      return;
+    }
+
+    // Daftar dengan bullet atau nomor.
+    const unordered = line.match(/^[-*+]\s+(.+)$/);
+    const ordered = line.match(/^\d+[.)]\s+(.+)$/);
+
+    if (unordered || ordered) {
+      const nextType = ordered ? "ordered" : "unordered";
+
+      if (listType && listType !== nextType) {
+        flushList();
+      }
+
+      listType = nextType;
+      listItems.push((unordered || ordered)[1]);
+      return;
+    }
+
+    flushList();
+
+    // Hapus backtick untuk inline code agar tidak terlihat sebagai simbol.
+    const cleanLine = line.replace(/`([^`]+)`/g, "$1");
+
+    blocks.push(
+      <p key={`paragraph-${index}`} className="leading-7">
+        {renderInline(cleanLine, `paragraph-${index}`)}
       </p>
     );
-  }
+  });
+
+  flushList();
 
   return <div className="space-y-3 break-words">{blocks}</div>;
 }
 
-export default function AsistenPage() {
-  const [messages, setMessages] = useState([
-    {
-      role: "assistant",
-      text: "Halo, Sobat UMKM! 👋\n\nAku Asisten LOKARA, teman diskusi untuk membantu kamu mencari ide dan solusi pengembangan usaha.\n\nAda kendala apa yang sedang kamu hadapi dalam menjalankan bisnis?",
-    },
-  ]);
+function getInitialMessage(isOwner) {
+  return {
+    role: "assistant",
+    text: isOwner
+      ? "Halo, Sobat UMKM! 👋\n\nAku Asisten LOKARA, teman diskusi untuk membantu kamu mengembangkan usaha.\n\nKita bisa membahas strategi promosi, penjualan, keuangan, pelayanan pelanggan, dan ide pengembangan bisnis. Apa yang ingin kamu diskusikan?"
+      : "Halo! 👋 Selamat datang di Asisten LOKARA.\n\nAku bisa membantumu menemukan inspirasi makanan dan UMKM lokal sesuai kebutuhan, kisaran harga, kategori, dan daerah yang kamu inginkan.\n\nKamu sedang ingin mencari apa hari ini? Kalau ingin rekomendasi terdekat, sebutkan juga daerah atau patokan lokasimu ya.",
+  };
+}
 
+export default function AsistenPage() {
+  const [userRole, setUserRole] = useState(null);
+  const [accessToken, setAccessToken] = useState("");
+  const [roleChecked, setRoleChecked] = useState(false);
+
+  const [messages, setMessages] = useState([]);
   const [question, setQuestion] = useState("");
   const [sending, setSending] = useState(false);
   const [aiMode, setAiMode] = useState("ready");
-  const [userRole, setUserRole] = useState(null);
-  const [roleChecked, setRoleChecked] = useState(false);
+  const [location, setLocation] = useState("");
+
+  const isOwner = userRole === "pemilik_umkm";
+
+  const loadUser = useCallback(async () => {
+    try {
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (sessionError) throw sessionError;
+
+      if (!session?.user) {
+        setAccessToken("");
+        setUserRole("pelanggan");
+        return;
+      }
+
+      setAccessToken(session.access_token || "");
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", session.user.id)
+        .maybeSingle();
+
+      if (profileError) throw profileError;
+
+      setUserRole(
+        profile?.role === "pemilik_umkm"
+          ? "pemilik_umkm"
+          : "pelanggan"
+      );
+    } catch (error) {
+      console.error("Gagal memeriksa akun Asisten:", error);
+      setAccessToken("");
+      setUserRole("pelanggan");
+    } finally {
+      setRoleChecked(true);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
 
-    async function loadUserRole() {
+    async function initialize() {
       try {
-        if (!supabase) {
-          if (active) setRoleChecked(true);
-          return;
-        }
-
         const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
+          data: { session },
+          error: sessionError,
+        } = await supabase.auth.getSession();
 
-        if (authError || !user) {
+        if (sessionError) throw sessionError;
+
+        if (!session?.user) {
           if (active) {
-            setUserRole(null);
+            setAccessToken("");
+            setUserRole("pelanggan");
             setRoleChecked(true);
           }
           return;
@@ -333,41 +263,81 @@ export default function AsistenPage() {
         const { data: profile, error: profileError } = await supabase
           .from("profiles")
           .select("role")
-          .eq("id", user.id)
+          .eq("id", session.user.id)
           .maybeSingle();
 
+        if (profileError) throw profileError;
+
         if (active) {
+          setAccessToken(session.access_token || "");
           setUserRole(
-            !profileError && profile?.role === "pemilik_umkm"
+            profile?.role === "pemilik_umkm"
               ? "pemilik_umkm"
               : "pelanggan"
           );
           setRoleChecked(true);
         }
       } catch (error) {
-        console.error("Gagal memeriksa role pengguna:", error);
+        console.error("Gagal memeriksa akun Asisten:", error);
 
         if (active) {
+          setAccessToken("");
           setUserRole("pelanggan");
           setRoleChecked(true);
         }
       }
     }
 
-    loadUserRole();
+    initialize();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+
+      if (event === "SIGNED_OUT" || !session?.user) {
+        setAccessToken("");
+        setUserRole("pelanggan");
+        setRoleChecked(true);
+        return;
+      }
+
+      setAccessToken(session.access_token || "");
+
+      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
+        setTimeout(() => {
+          if (active) loadUser();
+        }, 0);
+      }
+    });
 
     return () => {
       active = false;
+      subscription?.unsubscribe();
     };
-  }, []);
+  }, [loadUser]);
+
+  useEffect(() => {
+    if (!roleChecked) return;
+
+    setMessages([getInitialMessage(isOwner)]);
+    setQuestion("");
+    setAiMode("ready");
+  }, [roleChecked, isOwner]);
 
   async function sendMessage(text = question) {
     const value = text.trim();
 
-    if (!value || sending) return;
+    if (!value || sending || !roleChecked) return;
 
     setQuestion("");
     setSending(true);
+    setAiMode("ready");
+
+    const prompt =
+      !isOwner && location.trim()
+        ? `Lokasi atau daerah pilihan pengguna: ${location.trim()}.\n\nPertanyaan pengguna: ${value}`
+        : value;
 
     setMessages((previous) => [
       ...previous,
@@ -379,15 +349,56 @@ export default function AsistenPage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Accept: "application/json",
         },
-        body: JSON.stringify({ question: value }),
+        body: JSON.stringify({
+          question: prompt,
+          accessToken: accessToken || undefined,
+        }),
       });
 
-      const result = await response.json();
+      const rawResponse = await response.text();
+      let result;
 
-      if (!response.ok || !result.answer) {
+      try {
+        result = JSON.parse(rawResponse);
+      } catch {
+        console.error(
+          "Respons API Asisten bukan JSON:",
+          response.status,
+          rawResponse.slice(0, 500)
+        );
+
+        if (rawResponse.trimStart().startsWith("<")) {
+          if (response.status === 404) {
+            throw new Error(
+              "Endpoint /api/asisten tidak ditemukan. Periksa src/app/api/asisten/route.js."
+            );
+          }
+
+          throw new Error(
+            `Server mengembalikan HTML, bukan JSON (HTTP ${response.status}). Periksa terminal server.`
+          );
+        }
+
         throw new Error(
-          result.error || "AI belum bisa memberikan jawaban."
+          `Respons API tidak valid (HTTP ${response.status}).`
+        );
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          result?.error ||
+            `Permintaan gagal dengan status HTTP ${response.status}.`
+        );
+      }
+
+      if (
+        typeof result?.answer !== "string" ||
+        !result.answer.trim()
+      ) {
+        throw new Error(
+          result?.error || "Asisten belum menghasilkan jawaban."
         );
       }
 
@@ -398,13 +409,18 @@ export default function AsistenPage() {
         { role: "assistant", text: result.answer },
       ]);
     } catch (error) {
+      console.error("Gagal mengirim pertanyaan Asisten:", error);
+
       setAiMode("error");
 
       setMessages((previous) => [
         ...previous,
         {
           role: "assistant",
-          text: `Maaf, pertanyaanmu belum berhasil diproses oleh Gemini. ${error.message || "Silakan coba lagi sebentar."}\n\nJika masalah berulang, periksa konfigurasi API Gemini dan terminal server.`,
+          text:
+            error instanceof TypeError
+              ? "Tidak dapat terhubung ke server LOKARA. Pastikan server berjalan dan coba lagi."
+              : error.message || "Terjadi kesalahan. Silakan coba lagi.",
         },
       ]);
     } finally {
@@ -412,7 +428,69 @@ export default function AsistenPage() {
     }
   }
 
-  const isOwner = roleChecked && userRole === "pemilik_umkm";
+  const suggestions = isOwner
+    ? ownerSuggestions
+    : customerSuggestions;
+
+  const featureCards = isOwner
+    ? [
+        {
+          icon: "📈",
+          title: "Strategi Penjualan",
+          desc: "Temukan ide untuk menarik pelanggan.",
+        },
+        {
+          icon: "💰",
+          title: "Keuangan Usaha",
+          desc: "Pelajari cara mengelola uang bisnis.",
+        },
+        {
+          icon: "🤝",
+          title: "Peluang Kolaborasi",
+          desc: "Kembangkan jaringan antarpelaku UMKM.",
+        },
+      ]
+    : [
+        {
+          icon: "🍜",
+          title: "Cari Makanan",
+          desc: "Temukan inspirasi makanan sesuai selera.",
+        },
+        {
+          icon: "📍",
+          title: "Pilih Daerah",
+          desc: "Cari usaha berdasarkan daerah tujuan.",
+        },
+        {
+          icon: "🛍️",
+          title: "Dukung UMKM Lokal",
+          desc: "Jelajahi usaha lokal yang tercantum di LOKARA.",
+        },
+      ];
+
+  if (!roleChecked) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 px-5 text-slate-800">
+        <div className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-xl shadow-blue-950/5">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-100 text-2xl">
+            ✦
+          </div>
+          <h1 className="text-xl font-black text-blue-700">
+            LOKARA<span className="text-slate-800">.</span>
+          </h1>
+          <p className="mt-3 font-semibold">
+            Menyiapkan Asisten AI...
+          </p>
+          <p className="mt-2 text-sm leading-6 text-slate-500">
+            Kami sedang memeriksa akun dan menyiapkan asisten yang sesuai.
+          </p>
+          <div className="mx-auto mt-5 h-1.5 w-24 overflow-hidden rounded-full bg-blue-100">
+            <div className="h-full w-1/2 animate-pulse rounded-full bg-blue-600" />
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-800">
@@ -429,17 +507,21 @@ export default function AsistenPage() {
             <a href="/" className="hover:text-blue-700">
               Beranda
             </a>
-
             <a href="/umkm" className="hover:text-blue-700">
               Jelajahi UMKM
             </a>
+
+            {!isOwner && (
+              <a href="/peta-umkm" className="hover:text-blue-700">
+                Peta UMKM
+              </a>
+            )}
 
             {isOwner && (
               <>
                 <a href="/kolaborasi" className="hover:text-blue-700">
                   Kolaborasi
                 </a>
-
                 <a href="/dashboard" className="hover:text-blue-700">
                   Dashboard
                 </a>
@@ -454,21 +536,33 @@ export default function AsistenPage() {
       <section className="mx-auto max-w-5xl px-5 py-10 md:py-14">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-100 text-3xl">
-            ✨
+            {isOwner ? "✨" : "🍜"}
           </div>
 
           <p className="mb-2 text-sm font-bold uppercase tracking-widest text-blue-700">
-            Smart Business Assistant
+            {isOwner
+              ? "Smart Business Assistant"
+              : "Local Discovery Assistant"}
           </p>
 
           <h1 className="text-3xl font-black tracking-tight md:text-5xl">
-            Teman Bertumbuh{" "}
-            <span className="text-blue-700">UMKM</span>
+            {isOwner ? (
+              <>
+                Teman Bertumbuh{" "}
+                <span className="text-blue-700">UMKM</span>
+              </>
+            ) : (
+              <>
+                Temukan UMKM{" "}
+                <span className="text-blue-700">Lokal</span>
+              </>
+            )}
           </h1>
 
           <p className="mx-auto mt-4 max-w-2xl leading-7 text-slate-600">
-            Temukan ide, pelajari strategi, dan cari inspirasi untuk
-            mengembangkan usahamu bersama Asisten LOKARA.
+            {isOwner
+              ? "Temukan ide, susun strategi, dan kembangkan usahamu bersama Asisten LOKARA."
+              : "Cari inspirasi makanan dan usaha lokal berdasarkan kebutuhan serta daerah pilihanmu."}
           </p>
         </div>
 
@@ -481,7 +575,9 @@ export default function AsistenPage() {
             <div className="flex-1">
               <h2 className="font-bold">Asisten LOKARA</h2>
               <p className="text-xs text-slate-600">
-                Asisten pengembangan usaha
+                {isOwner
+                  ? "Pendamping pengembangan usaha"
+                  : "Rekomendasi UMKM dan makanan lokal"}
               </p>
             </div>
 
@@ -492,7 +588,11 @@ export default function AsistenPage() {
                   : "bg-emerald-100 text-emerald-800"
               }`}
             >
-              {aiMode === "error" ? "Perlu pemeriksaan" : "Gemini AI"}
+              {aiMode === "error"
+                ? "Perlu pemeriksaan"
+                : aiMode === "ai"
+                  ? "AI terhubung"
+                  : "Siap membantu"}
             </span>
           </div>
 
@@ -501,7 +601,9 @@ export default function AsistenPage() {
               <div
                 key={index}
                 className={`flex ${
-                  message.role === "user" ? "justify-end" : "justify-start"
+                  message.role === "user"
+                    ? "justify-end"
+                    : "justify-start"
                 }`}
               >
                 <div
@@ -530,8 +632,31 @@ export default function AsistenPage() {
           </div>
 
           <div className="border-t border-slate-200 p-4 md:p-6">
+            {!isOwner && (
+              <div className="mb-5 rounded-2xl border border-blue-100 bg-blue-50 p-4">
+                <label
+                  htmlFor="lokasi-rekomendasi"
+                  className="mb-2 block text-sm font-bold text-slate-800"
+                >
+                  📍 Daerah yang ingin kamu cari
+                </label>
+
+                <input
+                  id="lokasi-rekomendasi"
+                  value={location}
+                  onChange={(event) => setLocation(event.target.value)}
+                  placeholder="Contoh: Sekaran, Gunungpati, Semarang"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                />
+
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  Opsional. Isi daerah atau patokan lokasi agar rekomendasi lebih sesuai.
+                </p>
+              </div>
+            )}
+
             <p className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">
-              Coba tanyakan
+              {isOwner ? "Coba konsultasikan" : "Coba cari"}
             </p>
 
             <div className="mb-5 flex flex-wrap gap-2">
@@ -558,7 +683,11 @@ export default function AsistenPage() {
               <input
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
-                placeholder="Ceritakan kendala atau ide bisnismu..."
+                placeholder={
+                  isOwner
+                    ? "Ceritakan kendala atau ide bisnismu..."
+                    : "Mau mencari makanan atau UMKM apa?"
+                }
                 className="min-w-0 flex-1 bg-transparent px-3 py-3 text-sm outline-none"
               />
 
@@ -572,30 +701,15 @@ export default function AsistenPage() {
             </form>
 
             <p className="mt-3 text-center text-xs text-slate-600">
-              Asisten LOKARA menggunakan Gemini AI untuk membantu
-              pengembangan usaha.
+              {isOwner
+                ? "Asisten LOKARA membantu memberikan ide pengembangan usaha."
+                : "Rekomendasi menggunakan katalog UMKM publik yang tersedia di LOKARA."}
             </p>
           </div>
         </div>
 
         <div className="mt-8 grid gap-4 sm:grid-cols-3">
-          {[
-            {
-              icon: "📈",
-              title: "Strategi Penjualan",
-              desc: "Temukan ide untuk menarik pelanggan.",
-            },
-            {
-              icon: "💰",
-              title: "Keuangan Usaha",
-              desc: "Pelajari cara mengelola uang bisnis.",
-            },
-            {
-              icon: "🤝",
-              title: "Peluang Kolaborasi",
-              desc: "Kembangkan jaringan antarpelaku UMKM.",
-            },
-          ].map((item) => (
+          {featureCards.map((item) => (
             <div
               key={item.title}
               className="rounded-2xl border border-slate-200 bg-white p-5"
@@ -614,11 +728,9 @@ export default function AsistenPage() {
             <h2 className="text-lg font-bold text-slate-900">
               Kembangkan usaha bersama UMKM lain
             </h2>
-
             <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-600">
               Temukan peluang kerja sama yang sesuai dengan kebutuhan bisnismu.
             </p>
-
             <a
               href="/kolaborasi"
               className="mt-4 inline-flex items-center font-bold text-blue-700 transition hover:text-blue-900"

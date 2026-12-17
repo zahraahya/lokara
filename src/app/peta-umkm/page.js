@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -82,18 +83,17 @@ export default function PetaUMKMPage() {
   const [category, setCategory] = useState("Semua");
   const [selected, setSelected] = useState(null);
 
-  // Informasi akun untuk menentukan menu yang boleh ditampilkan.
   const [user, setUser] = useState(null);
   const [userRole, setUserRole] = useState("");
+  const [authLoaded, setAuthLoaded] = useState(false);
 
+  // Memuat akun dan role pengguna.
   useEffect(() => {
     let active = true;
 
     async function loadUserRole(currentUser) {
       if (!currentUser) {
-        if (active) {
-          setUserRole("");
-        }
+        if (active) setUserRole("");
         return;
       }
 
@@ -122,6 +122,8 @@ export default function PetaUMKMPage() {
 
       setUser(currentUser);
       await loadUserRole(currentUser);
+
+      if (active) setAuthLoaded(true);
     }
 
     initializeUser();
@@ -132,10 +134,12 @@ export default function PetaUMKMPage() {
       if (!active) return;
 
       const currentUser = session?.user || null;
-
       setUser(currentUser);
 
-      Promise.resolve().then(() => loadUserRole(currentUser));
+      Promise.resolve().then(async () => {
+        await loadUserRole(currentUser);
+        if (active) setAuthLoaded(true);
+      });
     });
 
     return () => {
@@ -144,6 +148,7 @@ export default function PetaUMKMPage() {
     };
   }, []);
 
+  // Memuat data UMKM dari Supabase.
   const loadBusinesses = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -216,6 +221,7 @@ export default function PetaUMKMPage() {
     loadBusinesses();
   }, [loadBusinesses]);
 
+  // Mencari koordinat alamat untuk ditampilkan pada peta.
   useEffect(() => {
     let cancelled = false;
 
@@ -286,7 +292,6 @@ export default function PetaUMKMPage() {
         completed += 1;
         setProgress(`${completed} dari ${locations.length} alamat`);
 
-        // Beri jeda agar layanan pencarian alamat tidak dibanjiri permintaan.
         if (completed < locations.length) {
           await new Promise((resolve) => setTimeout(resolve, 1100));
         }
@@ -347,54 +352,99 @@ export default function PetaUMKMPage() {
   }, [locatedBusinesses, search, category]);
 
   const selectedBusiness =
-    filteredBusinesses.find((item) => item.key === selected?.key) || null;
+    filteredBusinesses.find((item) => item.key === selected) || null;
+
+  const navLinkClass =
+    "whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-blue-50 hover:text-blue-800";
 
   return (
     <main className="min-h-screen bg-[#f7f9fc] text-slate-900">
+      {/* NAVBAR */}
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-3 px-5 py-4 md:grid-cols-[1fr_auto_1fr]">
           <Link
             href="/"
-            className="text-2xl font-black tracking-[-0.06em] text-[#10264a]"
+            className="justify-self-center text-2xl font-black tracking-[-0.06em] text-[#10264a] md:justify-self-start"
           >
             LOKARA<span className="text-blue-600">.</span>
           </Link>
 
-          <nav className="flex flex-wrap items-center gap-4 text-sm font-semibold sm:gap-6">
-            <Link href="/" className="text-slate-500 hover:text-blue-800">
+          <nav
+            aria-label="Navigasi utama"
+            className="flex flex-wrap items-center justify-center gap-1 sm:gap-2"
+          >
+            <Link href="/" className={navLinkClass}>
               Beranda
             </Link>
 
-            <Link href="/umkm" className="text-slate-500 hover:text-blue-800">
+            <Link href="/umkm" className={navLinkClass}>
               Jelajahi UMKM
             </Link>
 
-            <Link href="/peta-umkm" className="text-blue-800">
+            <Link
+              href="/peta-umkm"
+              aria-current="page"
+              className="whitespace-nowrap rounded-lg bg-blue-50 px-3 py-2 text-sm font-bold text-blue-800"
+            >
               Peta UMKM
             </Link>
 
-            {/* Menu khusus pemilik UMKM */}
-            {user && userRole === "pemilik_umkm" && (
-              <>
-                <Link
-                  href="/kolaborasi"
-                  className="text-slate-500 hover:text-blue-800"
-                >
-                  Kolaborasi
-                </Link>
+            {user && authLoaded && (
+              <Link href="/asisten" className={navLinkClass}>
+                Asisten AI
+              </Link>
+            )}
 
-                <Link
-                  href="/asisten"
-                  className="text-slate-500 hover:text-blue-800"
-                >
-                  Asisten AI
-                </Link>
-              </>
+            {user && authLoaded && userRole === "pemilik_umkm" && (
+              <Link href="/kolaborasi" className={navLinkClass}>
+                Kolaborasi
+              </Link>
             )}
           </nav>
+
+          <div className="hidden justify-self-end md:block">
+            {user ? (
+              <Link
+                href={
+                  userRole === "pemilik_umkm" ? "/dashboard" : "/"
+                }
+                className="inline-flex items-center rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-[#10264a] transition hover:border-blue-200 hover:bg-blue-50"
+              >
+                Akun Saya
+              </Link>
+            ) : (
+              <Link
+                href="/login"
+                className="inline-flex items-center rounded-xl bg-[#123b7a] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#0e2f63]"
+              >
+                Masuk
+              </Link>
+            )}
+          </div>
+
+          <div className="flex justify-center md:hidden">
+            {user ? (
+              <Link
+                href={
+                  userRole === "pemilik_umkm" ? "/dashboard" : "/"
+                }
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-[#10264a]"
+              >
+                Akun Saya
+              </Link>
+            ) : (
+              <Link
+                href="/login"
+                className="rounded-xl bg-[#123b7a] px-4 py-2 text-sm font-bold text-white"
+              >
+                Masuk
+              </Link>
+            )}
+          </div>
         </div>
       </header>
 
+      {/* HERO */}
       <section className="border-b border-blue-100 bg-white">
         <div className="mx-auto max-w-7xl px-5 py-10 sm:py-14">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-700">
@@ -412,13 +462,14 @@ export default function PetaUMKMPage() {
 
           <Link
             href="/umkm"
-            className="mt-6 inline-flex rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-900 hover:bg-blue-100"
+            className="mt-6 inline-flex rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-900 transition hover:bg-blue-100"
           >
             Lihat direktori →
           </Link>
         </div>
       </section>
 
+      {/* PENCARIAN DAN PETA */}
       <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <div className="mb-5 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-[1fr_240px]">
           <label>
@@ -430,7 +481,7 @@ export default function PetaUMKMPage() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Contoh: kopi, kerajinan, Sekaran..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-100"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-100"
             />
           </label>
 
@@ -442,7 +493,7 @@ export default function PetaUMKMPage() {
             <select
               value={category}
               onChange={(event) => setCategory(event.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
             >
               {CATEGORIES.map((item) => (
                 <option key={item} value={item}>
@@ -463,7 +514,9 @@ export default function PetaUMKMPage() {
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-4">
               <div>
-                <h2 className="font-black text-[#10264a]">Peta lokasi UMKM</h2>
+                <h2 className="font-black text-[#10264a]">
+                  Peta lokasi UMKM
+                </h2>
                 <p className="mt-1 text-xs text-slate-500">
                   Klik pin untuk melihat detail usaha.
                 </p>
@@ -488,6 +541,7 @@ export default function PetaUMKMPage() {
             </div>
           </section>
 
+          {/* DAFTAR LOKASI */}
           <aside className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-100 p-4">
               <h2 className="font-black text-[#10264a]">Daftar lokasi</h2>
@@ -527,7 +581,7 @@ export default function PetaUMKMPage() {
                 <button
                   type="button"
                   onClick={loadBusinesses}
-                  className="mt-4 rounded-xl bg-blue-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-900"
+                  className="mt-4 rounded-xl bg-blue-800 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-900"
                 >
                   Muat ulang data
                 </button>
@@ -569,6 +623,7 @@ export default function PetaUMKMPage() {
           </aside>
         </div>
 
+        {/* DETAIL USAHA */}
         {selectedBusiness && (
           <section className="mt-5 rounded-2xl border border-blue-100 bg-white p-5 shadow-sm sm:p-6">
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-700">
@@ -601,7 +656,7 @@ export default function PetaUMKMPage() {
                   href={mapsUrl(selectedBusiness.location)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-xl bg-[#123b7a] px-4 py-3 text-sm font-bold text-white hover:bg-[#0e2f63]"
+                  className="rounded-xl bg-[#123b7a] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#0e2f63]"
                 >
                   Petunjuk arah ↗
                 </a>
@@ -609,7 +664,7 @@ export default function PetaUMKMPage() {
                 <button
                   type="button"
                   onClick={() => setSelected(null)}
-                  className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50"
+                  className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
                 >
                   Tutup
                 </button>
@@ -623,7 +678,6 @@ export default function PetaUMKMPage() {
         <p className="font-black text-[#10264a]">
           LOKARA<span className="text-blue-600">.</span>
         </p>
-
         <p className="mt-2">Usaha lokal, peluang lebih besar.</p>
       </footer>
     </main>

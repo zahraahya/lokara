@@ -62,7 +62,7 @@ const featureLinks = [
     image:
       "https://images.unsplash.com/photo-1556761175-b413da4baf72?auto=format&fit=crop&w=1100&q=85",
     imageAlt: "Pelaku usaha merancang strategi bersama",
-    ownerOnly: true,
+    loginRequired: true,
   },
 ];
 
@@ -90,6 +90,7 @@ const stories = [
 
 export default function HomePage() {
   const [role, setRole] = useState(null);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [roleLoaded, setRoleLoaded] = useState(false);
 
   useEffect(() => {
@@ -104,9 +105,14 @@ export default function HomePage() {
       if (!user) {
         if (mounted) {
           setRole(null);
+          setIsLoggedIn(false);
           setRoleLoaded(true);
         }
         return;
+      }
+
+      if (mounted) {
+        setIsLoggedIn(true);
       }
 
       try {
@@ -122,6 +128,7 @@ export default function HomePage() {
 
         if (mounted) {
           setRole(data?.role || "pelanggan");
+          setIsLoggedIn(true);
           setRoleLoaded(true);
         }
       } catch (error) {
@@ -129,6 +136,7 @@ export default function HomePage() {
 
         if (mounted) {
           setRole("pelanggan");
+          setIsLoggedIn(true);
           setRoleLoaded(true);
         }
       }
@@ -142,6 +150,7 @@ export default function HomePage() {
 
         if (mounted) {
           setRole(null);
+          setIsLoggedIn(false);
           setRoleLoaded(true);
         }
       });
@@ -162,9 +171,13 @@ export default function HomePage() {
 
   const isOwner = role === "pemilik_umkm";
 
-  const visibleFeatures = featureLinks.filter(
-    (item) => !item.ownerOnly || isOwner
-  );
+  // Asisten AI tersedia untuk semua pengguna yang sudah login.
+  // Kolaborasi dan Dashboard tetap khusus pemilik UMKM.
+  const visibleFeatures = featureLinks.filter((item) => {
+    if (item.ownerOnly) return isOwner;
+    if (item.loginRequired) return isLoggedIn;
+    return true;
+  });
 
   const visibleStories = stories.filter(
     (story) => !story.ownerOnly || isOwner
@@ -182,8 +195,10 @@ export default function HomePage() {
             <a href="/umkm">Jelajahi UMKM</a>
             <a href="/peta-umkm">Peta UMKM</a>
 
+            {isLoggedIn && <a href="/asisten">Asisten AI</a>}
+
             {isOwner && <a href="/kolaborasi">Kolaborasi</a>}
-            {isOwner && <a href="/asisten">Asisten usaha</a>}
+
             {isOwner && <a href="/dashboard">Dashboard</a>}
           </div>
 
@@ -398,7 +413,7 @@ export default function HomePage() {
             Mulai bersama LOKARA <span aria-hidden="true">↗</span>
           </a>
 
-          {isOwner && (
+          {isLoggedIn && (
             <a className="lokara-final-secondary" href="/asisten">
               Butuh ide? Bicara dengan Asisten AI →
             </a>
@@ -428,7 +443,7 @@ export default function HomePage() {
           <div className="lokara-footer-column">
             <h3>Kelola usaha</h3>
             {isOwner && <a href="/dashboard">Dashboard</a>}
-            {isOwner && <a href="/asisten">Asisten usaha</a>}
+            {isLoggedIn && <a href="/asisten">Asisten AI</a>}
             <a href="/login">Masuk / Daftar</a>
           </div>
         </div>

@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -167,9 +168,11 @@ function normalizePhone(value) {
 function makeWhatsAppLink(phone, name) {
   const normalized = normalizePhone(phone);
   if (!normalized) return "";
+
   const message = encodeURIComponent(
     `Halo, saya menemukan ${name} melalui LOKARA. Saya ingin bertanya tentang produk atau layanan yang tersedia.`
   );
+
   return `https://wa.me/${normalized}?text=${message}`;
 }
 
@@ -179,7 +182,9 @@ function makeMapsLink(item) {
 
   const location = cleanText(item.location);
   const query = [item.name, location].filter(Boolean).join(" ");
+
   if (!query) return "";
+
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
@@ -242,6 +247,7 @@ export default function UmkmPage() {
 
     try {
       const saved = window.localStorage.getItem(FAVORITES_KEY);
+
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && active) setFavorites(parsed);
@@ -352,6 +358,7 @@ export default function UmkmPage() {
       const directoryRows = (directoryResult.data || []).map(
         normalizeDirectory
       );
+
       const businessRows = (businessResult.data || []).map(
         normalizeBusiness
       );
@@ -483,11 +490,12 @@ export default function UmkmPage() {
 
               <Link href="/peta-umkm">Peta UMKM</Link>
 
+              {/* Asisten AI dapat diakses oleh semua pengguna yang sudah login. */}
+              {user && <Link href="/asisten">Asisten AI</Link>}
+
+              {/* Kolaborasi khusus pemilik UMKM. */}
               {user && userRole === "pemilik_umkm" && (
-                <>
-                  <Link href="/kolaborasi">Kolaborasi</Link>
-                  <Link href="/asisten">Asisten AI</Link>
-                </>
+                <Link href="/kolaborasi">Kolaborasi</Link>
               )}
             </nav>
 

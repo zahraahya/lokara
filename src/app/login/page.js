@@ -196,7 +196,7 @@ export default function LoginPage() {
           const userRole = await prepareUser(data.user);
 
           window.location.assign(
-            userRole === "pemilik_umkm" ? "/dashboard" : "/umkm"
+            userRole === "pemilik_umkm" ? "/dashboard" : "/"
           );
           return;
         }
@@ -219,7 +219,7 @@ export default function LoginPage() {
         const userRole = await prepareUser(data.user);
 
         window.location.assign(
-          userRole === "pemilik_umkm" ? "/dashboard" : "/umkm"
+          userRole === "pemilik_umkm" ? "/dashboard" : "/"
         );
       }
     } catch (error) {
@@ -389,10 +389,19 @@ export default function LoginPage() {
                   <legend className="text-sm font-bold text-slate-700">
                     Jenis akun
                   </legend>
+
                   <div className="mt-3 grid grid-cols-2 gap-3">
                     {[
-                      { value: "umkm", title: "Pemilik UMKM", desc: "Kelola usaha" },
-                      { value: "masyarakat", title: "Masyarakat", desc: "Jelajahi usaha" },
+                      {
+                        value: "umkm",
+                        title: "Pemilik UMKM",
+                        desc: "Kelola usaha",
+                      },
+                      {
+                        value: "masyarakat",
+                        title: "Masyarakat",
+                        desc: "Jelajahi usaha",
+                      },
                     ].map((item) => (
                       <button
                         key={item.value}
@@ -404,8 +413,12 @@ export default function LoginPage() {
                             : "border-slate-200 bg-white hover:border-blue-200"
                         }`}
                       >
-                        <span className="block text-sm font-bold">{item.title}</span>
-                        <span className="mt-1 block text-xs text-slate-500">{item.desc}</span>
+                        <span className="block text-sm font-bold">
+                          {item.title}
+                        </span>
+                        <span className="mt-1 block text-xs text-slate-500">
+                          {item.desc}
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -442,6 +455,7 @@ export default function LoginPage() {
             <label className="block text-sm font-bold text-slate-700">
               <span className="flex items-center justify-between gap-2">
                 <span>Kata sandi</span>
+
                 {mode === "login" && (
                   <a
                     href="/forgot-password"
@@ -456,13 +470,16 @@ export default function LoginPage() {
                 <input
                   required
                   minLength={6}
-                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  autoComplete={
+                    mode === "login" ? "current-password" : "new-password"
+                  }
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimal 6 karakter"
                   className={`${inputClass} mt-0 pr-24`}
                 />
+
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
