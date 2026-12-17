@@ -55,6 +55,8 @@ export default function DashboardPage() {
 
   const [user, setUser] = useState(null);
   const [businessName, setBusinessName] = useState("Usaha Saya");
+  const [businesses, setBusinesses] = useState([]);
+  const [selectedBusinessId, setSelectedBusinessId] = useState("");
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -79,6 +81,11 @@ export default function DashboardPage() {
     setLoading(true);
 
     try {
+      if (!supabase) {
+        router.replace("/login");
+        return;
+      }
+
       const {
         data: { user: currentUser },
         error: authError,
@@ -91,51 +98,69 @@ export default function DashboardPage() {
         return;
       }
 
-      setUser(currentUser);
-
+      // Verifikasi role langsung dari tabel profiles.
       const { data: profile, error: profileError } = await supabase
         .from("profiles")
-        .select("*")
+        .select("id, full_name, role")
         .eq("id", currentUser.id)
         .maybeSingle();
 
       if (profileError) {
         console.error("Gagal mengambil profil:", profileError);
-      }
-
-      if (profile?.role === "pelanggan") {
-        router.replace("/umkm");
+        showNotice(
+          "Status akun tidak dapat diverifikasi. Silakan coba lagi.",
+          "error"
+        );
         return;
       }
 
-      const { data: businesses, error: businessError } = await supabase
+      // Tolak akses jika profil tidak ditemukan atau bukan pemilik UMKM.
+      if (!profile || profile.role !== "pemilik_umkm") {
+        router.replace("/");
+        return;
+      }
+
+      setUser(currentUser);
+
+      // Ambil hanya UMKM milik pengguna yang sedang login.
+      const { data: businessData, error: businessError } = await supabase
         .from("umkm_businesses")
-        .select("*")
+        .select("id, owner_id, name, category, status, image_url")
         .eq("owner_id", currentUser.id)
-        .limit(1);
+        .order("created_at", { ascending: false });
 
-      if (businessError) {
-        console.error("Gagal mengambil data usaha:", businessError);
+      if (businessError) throw businessError;
+
+      const ownedBusinesses = businessData || [];
+      setBusinesses(ownedBusinesses);
+
+      if (ownedBusinesses.length === 0) {
+        setSelectedBusinessId("");
+        setBusinessName("Usaha Saya");
+        setTransactions([]);
+        return;
       }
 
-      if (businesses?.length) {
-        const business = businesses[0];
+      const storageKey = `lokara:selected-business:${currentUser.id}`;
+      const savedBusinessId = window.localStorage.getItem(storageKey);
 
-        setBusinessName(
-          business.business_name ||
-            business.name ||
-            business.nama_usaha ||
-            "Usaha Saya"
-        );
-      }
+      const activeBusiness =
+        ownedBusinesses.find((item) => item.id === savedBusinessId) ||
+        ownedBusinesses[0];
 
+      setSelectedBusinessId(activeBusiness.id);
+      window.localStorage.setItem(storageKey, activeBusiness.id);
+      setBusinessName(activeBusiness.name || "Usaha Saya");
+
+      // Tampilkan transaksi hanya untuk UMKM yang dipilih.
       const { data: transactionData, error: transactionError } =
         await supabase
           .from("transactions")
           .select(
-            "id, owner_id, title, type, amount, transaction_date, created_at"
+            "id, owner_id, business_id, title, type, amount, transaction_date, created_at"
           )
           .eq("owner_id", currentUser.id)
+          .eq("business_id", activeBusiness.id)
           .order("transaction_date", { ascending: false })
           .order("created_at", { ascending: false });
 
@@ -143,12 +168,7 @@ export default function DashboardPage() {
 
       setTransactions(transactionData || []);
     } catch (error) {
-      console.error("Gagal memuat dashboard:", {
-        message: error?.message,
-        details: error?.details,
-        hint: error?.hint,
-        code: error?.code,
-      });
+      console.error("Gagal memuat dashboard:", error);
 
       showNotice(
         `Gagal memuat dashboard: ${getErrorMessage(error)}`,
@@ -161,7 +181,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     setToday(dateISO());
-    loadDashboard();
+    void loadDashboard();
   }, [loadDashboard]);
 
   const totals = useMemo(() => {
@@ -209,16 +229,45 @@ export default function DashboardPage() {
     });
   }, [transactions, today]);
 
-  const maxSales = Math.max(
-    1,
-    ...salesData.map((item) => item.income)
-  );
+  const maxSales = Math.max(1, ...salesData.map((item) => item.income));
+
+  function handleBusinessChange(event) {
+    const nextBusinessId = event.target.value;
+
+    if (
+      !nextBusinessId ||
+      !businesses.some((item) => item.id === nextBusinessId)
+    ) {
+      return;
+    }
+
+    if (user?.id) {
+      window.localStorage.setItem(
+        `lokara:selected-business:${user.id}`,
+        nextBusinessId
+      );
+    }
+
+    setSelectedBusinessId(nextBusinessId);
+
+    const selectedBusiness = businesses.find(
+      (item) => item.id === nextBusinessId
+    );
+
+    setBusinessName(selectedBusiness?.name || "Usaha Saya");
+
+    // Muat ulang dashboard agar transaksi mengikuti UMKM pilihan.
+    void loadDashboard();
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
 
     if (!user) {
-      showNotice("Sesi login tidak ditemukan. Silakan login kembali.", "error");
+      showNotice(
+        "Sesi login tidak ditemukan. Silakan login kembali.",
+        "error"
+      );
       return;
     }
 
@@ -240,6 +289,17 @@ export default function DashboardPage() {
       return;
     }
 
+    if (
+      !selectedBusinessId ||
+      !businesses.some((item) => item.id === selectedBusinessId)
+    ) {
+      showNotice(
+        "Pilih UMKM terlebih dahulu sebelum mencatat transaksi.",
+        "error"
+      );
+      return;
+    }
+
     setSaving(true);
     setNotice("");
 
@@ -256,8 +316,23 @@ export default function DashboardPage() {
         return;
       }
 
+      // Periksa kembali role sebelum menyimpan transaksi.
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", currentUser.id)
+        .maybeSingle();
+
+      if (profileError) throw profileError;
+
+      if (!profile || profile.role !== "pemilik_umkm") {
+        router.replace("/");
+        return;
+      }
+
       const payload = {
         owner_id: currentUser.id,
+        business_id: selectedBusinessId,
         title,
         type: form.type,
         amount,
@@ -268,28 +343,11 @@ export default function DashboardPage() {
         .from("transactions")
         .insert(payload)
         .select(
-          "id, owner_id, title, type, amount, transaction_date, created_at"
+          "id, owner_id, business_id, title, type, amount, transaction_date, created_at"
         )
         .single();
 
-      if (error) {
-        console.error(
-          "Gagal menyimpan transaksi:",
-          JSON.stringify(
-            {
-              message: error.message,
-              details: error.details,
-              hint: error.hint,
-              code: error.code,
-              status: error.status,
-            },
-            null,
-            2
-          )
-        );
-
-        throw error;
-      }
+      if (error) throw error;
 
       setTransactions((previous) => [data, ...previous]);
 
@@ -302,12 +360,7 @@ export default function DashboardPage() {
       setShowModal(false);
       showNotice("Transaksi berhasil disimpan!");
     } catch (error) {
-      console.error("Gagal menyimpan transaksi:", {
-        message: error?.message,
-        details: error?.details,
-        hint: error?.hint,
-        code: error?.code,
-      });
+      console.error("Gagal menyimpan transaksi:", error);
 
       showNotice(
         `Gagal menyimpan transaksi: ${getErrorMessage(error)}`,
@@ -341,16 +394,27 @@ export default function DashboardPage() {
         return;
       }
 
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", currentUser.id)
+        .maybeSingle();
+
+      if (profileError) throw profileError;
+
+      if (!profile || profile.role !== "pemilik_umkm") {
+        router.replace("/");
+        return;
+      }
+
       const { error } = await supabase
         .from("transactions")
         .delete()
         .eq("id", transactionId)
-        .eq("owner_id", currentUser.id);
+        .eq("owner_id", currentUser.id)
+        .eq("business_id", selectedBusinessId);
 
-      if (error) {
-        console.error("Gagal menghapus transaksi:", error);
-        throw error;
-      }
+      if (error) throw error;
 
       setTransactions((previous) =>
         previous.filter((item) => item.id !== transactionId)
@@ -358,12 +422,7 @@ export default function DashboardPage() {
 
       showNotice("Transaksi berhasil dihapus.");
     } catch (error) {
-      console.error("Gagal menghapus transaksi:", {
-        message: error?.message,
-        details: error?.details,
-        hint: error?.hint,
-        code: error?.code,
-      });
+      console.error("Gagal menghapus transaksi:", error);
 
       showNotice(
         `Gagal menghapus transaksi: ${getErrorMessage(error)}`,
@@ -375,6 +434,11 @@ export default function DashboardPage() {
   }
 
   async function handleLogout() {
+    if (!supabase) {
+      router.replace("/");
+      return;
+    }
+
     const { error } = await supabase.auth.signOut();
 
     if (error) {
@@ -391,8 +455,31 @@ export default function DashboardPage() {
         <div className="text-center">
           <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
           <p className="text-sm font-medium text-slate-600">
-            Memuat dashboard LOKARA...
+            Memverifikasi akses dashboard...
           </p>
+        </div>
+      </main>
+    );
+  }
+
+  // Hindari menampilkan dashboard jika pengguna tidak terverifikasi.
+  if (!user) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 px-6">
+        <div className="text-center">
+          <h1 className="text-xl font-bold text-slate-900">
+            Mengarahkan kembali...
+          </h1>
+          <p className="mt-2 text-sm text-slate-500">
+            Silakan tunggu sebentar.
+          </p>
+          <a
+            href="/"
+            className="mt-5 inline-flex items-center gap-2 font-semibold text-blue-700 hover:text-blue-900"
+          >
+            <span aria-hidden="true">⌂</span>
+            Kembali ke Beranda
+          </a>
         </div>
       </main>
     );
@@ -402,22 +489,32 @@ export default function DashboardPage() {
     <main className="min-h-screen bg-slate-50 text-slate-800">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <button
-            type="button"
-            onClick={() => router.push("/dashboard")}
+          <a
+            href="/"
             className="text-2xl font-black tracking-tight text-blue-700"
+            aria-label="Kembali ke Beranda LOKARA"
           >
             LOKARA<span className="text-slate-800">.</span>
-          </button>
+          </a>
 
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => router.push("/umkm")}
+          <nav
+            aria-label="Navigasi dashboard"
+            className="flex items-center gap-2 sm:gap-3"
+          >
+            <a
+              href="/"
+              className="rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+            >
+              <span aria-hidden="true">⌂</span>
+              <span className="hidden sm:inline"> Beranda</span>
+            </a>
+
+            <a
+              href="/umkm"
               className="hidden rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 sm:block"
             >
               Jelajahi UMKM
-            </button>
+            </a>
 
             <button
               type="button"
@@ -426,7 +523,7 @@ export default function DashboardPage() {
             >
               Keluar
             </button>
-          </div>
+          </nav>
         </div>
       </header>
 
@@ -445,6 +542,23 @@ export default function DashboardPage() {
               Pantau kondisi keuangan dan kelola transaksi usahamu dalam satu
               tempat.
             </p>
+
+            {businesses.length > 0 && (
+              <label className="mt-5 block max-w-md text-sm font-semibold text-slate-700">
+                UMKM yang sedang dikelola
+                <select
+                  value={selectedBusinessId}
+                  onChange={handleBusinessChange}
+                  className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                >
+                  {businesses.map((business) => (
+                    <option key={business.id} value={business.id}>
+                      {business.name || "Usaha tanpa nama"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-3">
@@ -458,13 +572,31 @@ export default function DashboardPage() {
 
             <button
               type="button"
-              onClick={() => setShowModal(true)}
+              onClick={() => {
+                if (!selectedBusinessId) {
+                  showNotice(
+                    "Buat profil UMKM terlebih dahulu sebelum mencatat transaksi.",
+                    "error"
+                  );
+                  return;
+                }
+
+                setShowModal(true);
+              }}
               className="rounded-xl bg-blue-700 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-800"
             >
               + Catat Transaksi
             </button>
           </div>
         </section>
+
+        {businesses.length === 0 && (
+          <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-900">
+            Akun ini belum memiliki UMKM. Buka{" "}
+            <strong>Edit Profil Usaha</strong> untuk membuat profil usaha
+            terlebih dahulu.
+          </div>
+        )}
 
         {notice && (
           <div
@@ -678,7 +810,17 @@ export default function DashboardPage() {
 
             <button
               type="button"
-              onClick={() => setShowModal(true)}
+              onClick={() => {
+                if (!selectedBusinessId) {
+                  showNotice(
+                    "Buat profil UMKM terlebih dahulu sebelum mencatat transaksi.",
+                    "error"
+                  );
+                  return;
+                }
+
+                setShowModal(true);
+              }}
               className="self-start rounded-xl bg-blue-50 px-4 py-2 text-sm font-bold text-blue-700 transition hover:bg-blue-100 sm:self-auto"
             >
               + Tambah Transaksi
@@ -699,7 +841,17 @@ export default function DashboardPage() {
               </p>
               <button
                 type="button"
-                onClick={() => setShowModal(true)}
+                onClick={() => {
+                  if (!selectedBusinessId) {
+                    showNotice(
+                      "Buat profil UMKM terlebih dahulu sebelum mencatat transaksi.",
+                      "error"
+                    );
+                    return;
+                  }
+
+                  setShowModal(true);
+                }}
                 className="mt-5 rounded-xl bg-blue-700 px-5 py-3 text-sm font-bold text-white hover:bg-blue-800"
               >
                 Catat Transaksi Pertama
@@ -760,9 +912,7 @@ export default function DashboardPage() {
                           onClick={() => handleDelete(item.id)}
                           className="rounded-lg px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                          {deletingId === item.id
-                            ? "Menghapus..."
-                            : "Hapus"}
+                          {deletingId === item.id ? "Menghapus..." : "Hapus"}
                         </button>
                       </td>
                     </tr>
@@ -890,7 +1040,7 @@ export default function DashboardPage() {
                     }))
                   }
                   placeholder="Contoh: 50000"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-50"
+                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-50"
                 />
               </div>
 

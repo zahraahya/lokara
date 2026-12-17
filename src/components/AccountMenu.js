@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -46,11 +47,7 @@ export default function AccountMenu() {
       const metadata = user.user_metadata || {};
       const emailName = user.email?.split("@")[0] || "Akun Saya";
 
-      let fullName =
-        metadata.full_name ||
-        metadata.name ||
-        emailName;
-
+      let fullName = metadata.full_name || metadata.name || emailName;
       let role = metadata.role || "pelanggan";
       let businessName = "";
 
@@ -74,14 +71,13 @@ export default function AccountMenu() {
         }
 
         if (role === "pemilik_umkm") {
-          const { data: business, error: businessError } =
-            await supabase
-              .from("umkm_businesses")
-              .select("name")
-              .eq("owner_id", user.id)
-              .order("created_at", { ascending: false })
-              .limit(1)
-              .maybeSingle();
+          const { data: business, error: businessError } = await supabase
+            .from("umkm_businesses")
+            .select("name")
+            .eq("owner_id", user.id)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
 
           if (businessError) {
             console.warn(
@@ -90,31 +86,30 @@ export default function AccountMenu() {
             );
           }
 
-          businessName =
-            business?.name ||
-            metadata.business_name ||
-            "";
+          businessName = business?.name || metadata.business_name || "";
         }
       } catch (error) {
-        console.warn(
-          "Menu akun menggunakan informasi sesi:",
-          error
-        );
+        console.warn("Menu akun menggunakan informasi sesi:", error);
       }
 
       if (!mounted) return;
 
+      const displayName = businessName || fullName;
+
       setAccount({
         id: user.id,
         email: user.email || "",
-        name: businessName || fullName,
-        detail: businessName
-          ? fullName
-          : role === "pemilik_umkm"
-            ? "Pemilik UMKM"
-            : "Akun LOKARA",
+        name: displayName,
+        detail:
+          role === "admin"
+            ? "Administrator LOKARA"
+            : businessName
+              ? fullName
+              : role === "pemilik_umkm"
+                ? "Pemilik UMKM"
+                : "Akun LOKARA",
         role,
-        initials: initials(businessName || fullName),
+        initials: initials(displayName),
       });
 
       setInitialized(true);
@@ -131,6 +126,7 @@ export default function AccountMenu() {
       })
       .catch((error) => {
         console.warn("Gagal memuat sesi akun:", error);
+
         if (mounted) setInitialized(true);
       });
 
@@ -235,12 +231,16 @@ export default function AccountMenu() {
           <span className="block max-w-28 truncate text-xs font-bold text-slate-900 sm:max-w-36 sm:text-sm">
             {account.name}
           </span>
+
           <span className="block max-w-28 truncate text-[10px] font-medium text-slate-500 sm:max-w-36 sm:text-[11px]">
             {account.detail}
           </span>
         </span>
 
-        <span aria-hidden="true" className="ml-0.5 text-xs text-slate-500">
+        <span
+          aria-hidden="true"
+          className="ml-0.5 text-xs text-slate-500"
+        >
           {menuOpen ? "▴" : "▾"}
         </span>
       </button>
@@ -256,12 +256,33 @@ export default function AccountMenu() {
             <p className="truncate text-sm font-bold text-slate-900">
               {account.name}
             </p>
+
             <p className="mt-0.5 truncate text-xs text-slate-500">
               {account.email}
             </p>
           </div>
 
           <div className="my-2 h-px bg-slate-100" />
+
+          {account.role === "admin" && (
+            <>
+              <div className="px-3.5 py-2 text-[10px] font-black uppercase tracking-[0.16em] text-blue-700">
+                Administrasi
+              </div>
+
+              <a
+                role="menuitem"
+                href="/admin"
+                onClick={() => setMenuOpen(false)}
+                className="flex w-full items-center rounded-xl bg-blue-50 px-3.5 py-3 text-left text-sm font-bold text-blue-800 transition hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+              >
+                <span>Panel Admin</span>
+                <span className="ml-auto">↗</span>
+              </a>
+
+              <div className="my-2 h-px bg-slate-100" />
+            </>
+          )}
 
           {account.role === "pemilik_umkm" && (
             <>
@@ -271,7 +292,8 @@ export default function AccountMenu() {
                 onClick={() => setMenuOpen(false)}
                 className={menuLinkClass}
               >
-                Dashboard usaha <span className="ml-auto text-slate-400">↗</span>
+                Dashboard usaha
+                <span className="ml-auto text-slate-400">↗</span>
               </a>
 
               <a
@@ -280,7 +302,8 @@ export default function AccountMenu() {
                 onClick={() => setMenuOpen(false)}
                 className={menuLinkClass}
               >
-                Edit profil usaha <span className="ml-auto text-slate-400">↗</span>
+                Edit profil usaha
+                <span className="ml-auto text-slate-400">↗</span>
               </a>
             </>
           )}
@@ -291,7 +314,8 @@ export default function AccountMenu() {
             onClick={() => setMenuOpen(false)}
             className={menuLinkClass}
           >
-            Jelajahi UMKM <span className="ml-auto text-slate-400">↗</span>
+            Jelajahi UMKM
+            <span className="ml-auto text-slate-400">↗</span>
           </a>
 
           <a
@@ -300,7 +324,8 @@ export default function AccountMenu() {
             onClick={() => setMenuOpen(false)}
             className={menuLinkClass}
           >
-            Kolaborasi usaha <span className="ml-auto text-slate-400">↗</span>
+            Kolaborasi usaha
+            <span className="ml-auto text-slate-400">↗</span>
           </a>
 
           <a
@@ -309,7 +334,8 @@ export default function AccountMenu() {
             onClick={() => setMenuOpen(false)}
             className={menuLinkClass}
           >
-            Asisten AI <span className="ml-auto text-slate-400">↗</span>
+            Asisten AI
+            <span className="ml-auto text-slate-400">↗</span>
           </a>
 
           <div className="my-2 h-px bg-slate-100" />
@@ -331,7 +357,9 @@ export default function AccountMenu() {
             className="flex w-full items-center rounded-xl px-3.5 py-3 text-left text-sm font-bold text-rose-700 transition hover:bg-rose-50 disabled:cursor-wait disabled:opacity-60"
           >
             {signingOut ? "Keluar..." : "Keluar dari akun"}
-            <span className="ml-auto" aria-hidden="true">↗</span>
+            <span className="ml-auto" aria-hidden="true">
+              ↗
+            </span>
           </button>
         </div>
       )}

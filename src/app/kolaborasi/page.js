@@ -1,7 +1,11 @@
+
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+
+const DEMO_WHATSAPP = "6280000000000";
 
 const DEMO_OPPORTUNITIES = [
   {
@@ -122,7 +126,6 @@ function typeToDatabase(value) {
 function typeToDisplay(value) {
   if (value === "need") return "Mencari Mitra";
   if (value === "offer") return "Menawarkan Kerja Sama";
-
   return value || "Mencari Mitra";
 }
 
@@ -161,11 +164,8 @@ function formatDate(value) {
 
 function getErrorMessage(error) {
   if (!error) return "Terjadi kesalahan yang tidak diketahui.";
-
   if (typeof error === "string") return error;
-
   if (error.message) return error.message;
-
   return "Terjadi kesalahan. Silakan coba lagi.";
 }
 
@@ -178,7 +178,32 @@ function getInitials(value) {
     .join("");
 }
 
+// Kontak demo memakai nomor dummy, bukan kontak UMKM sungguhan.
+function getWhatsAppUrl(item) {
+  let phone = DEMO_WHATSAPP;
+
+  if (!item.isDemo && item.contact_info) {
+    const digits = String(item.contact_info).replace(/\D/g, "");
+
+    // Jika database menyimpan nomor telepon yang masuk akal,
+    // gunakan nomor tersebut. Jika tidak, gunakan nomor dummy.
+    if (digits.length >= 10 && digits.length <= 15) {
+      phone = digits.startsWith("0")
+        ? `62${digits.slice(1)}`
+        : digits;
+    }
+  }
+
+  const message = encodeURIComponent(
+    `Halo ${item.business}, saya menemukan peluang "${item.title}" di LOKARA. Saya tertarik untuk berdiskusi lebih lanjut mengenai kerja sama ini.`
+  );
+
+  return `https://wa.me/${phone}?text=${message}`;
+}
+
 export default function KolaborasiPage() {
+  const router = useRouter();
+
   const [opportunities, setOpportunities] = useState([]);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] =
@@ -191,6 +216,9 @@ export default function KolaborasiPage() {
   const [form, setForm] = useState(INITIAL_FORM);
 
   const [loading, setLoading] = useState(true);
+  const [accessChecked, setAccessChecked] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [errorMessage, setErrorMessage] = useState("");
@@ -199,14 +227,14 @@ export default function KolaborasiPage() {
 
   const loadOpportunities = useCallback(async () => {
     setLoading(true);
+    setAccessChecked(false);
     setErrorMessage("");
 
     if (!supabase) {
-      setOpportunities(DEMO_OPPORTUNITIES);
-      setErrorMessage(
-        "Koneksi Supabase belum tersedia. Data yang ditampilkan adalah contoh."
-      );
       setLoading(false);
+      setAccessChecked(true);
+      setErrorMessage("Koneksi Supabase belum tersedia.");
+      router.replace("/login");
       return;
     }
 
@@ -216,9 +244,36 @@ export default function KolaborasiPage() {
         error: authError,
       } = await supabase.auth.getUser();
 
-      if (!authError) {
-        setUser(currentUser || null);
+      if (authError) throw authError;
+
+      if (!currentUser) {
+        setUser(null);
+        router.replace("/login");
+        return;
       }
+
+      setUser(currentUser);
+
+      const { data: profile, error: profileError } =
+        await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", currentUser.id)
+          .maybeSingle();
+
+      if (profileError) throw profileError;
+
+      if (profile?.role !== "pemilik_umkm") {
+        setIsOwner(false);
+        setOpportunities([]);
+        setSelectedOpportunity(null);
+        setShowForm(false);
+        router.replace("/umkm");
+        return;
+      }
+
+      setIsOwner(true);
+      setAccessChecked(true);
 
       const { data, error } = await supabase
         .from("collaboration_opportunities")
@@ -233,22 +288,20 @@ export default function KolaborasiPage() {
         mapDatabaseOpportunity
       );
 
-      // Data contoh tetap ditampilkan jika tabel masih kosong.
       setOpportunities([
         ...databaseData,
         ...DEMO_OPPORTUNITIES,
       ]);
     } catch (error) {
-      console.error("Gagal memuat peluang kolaborasi:", error);
-
-      setOpportunities(DEMO_OPPORTUNITIES);
+      console.error("Gagal memuat halaman kolaborasi:", error);
+      setOpportunities([]);
       setErrorMessage(
-        `Data database gagal dimuat: ${getErrorMessage(error)}. Yang ditampilkan adalah data contoh.`
+        `Data gagal dimuat: ${getErrorMessage(error)}`
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     loadOpportunities();
@@ -267,9 +320,7 @@ export default function KolaborasiPage() {
           item.description,
           item.location,
         ].some((value) =>
-          String(value || "")
-            .toLowerCase()
-            .includes(keyword)
+          String(value || "").toLowerCase().includes(keyword)
         );
 
       const matchesCategory =
@@ -277,21 +328,11 @@ export default function KolaborasiPage() {
         item.category === categoryFilter;
 
       const matchesType =
-        typeFilter === "Semua" ||
-        item.type === typeFilter;
+        typeFilter === "Semua" || item.type === typeFilter;
 
-      return (
-        matchesSearch &&
-        matchesCategory &&
-        matchesType
-      );
+      return matchesSearch && matchesCategory && matchesType;
     });
-  }, [
-    opportunities,
-    search,
-    categoryFilter,
-    typeFilter,
-  ]);
+  }, [opportunities, search, categoryFilter, typeFilter]);
 
   function updateForm(field, value) {
     setForm((previous) => ({
@@ -301,6 +342,11 @@ export default function KolaborasiPage() {
   }
 
   function openForm() {
+    if (!isOwner) {
+      router.replace("/umkm");
+      return;
+    }
+
     setForm(INITIAL_FORM);
     setSuccessMessage("");
     setErrorMessage("");
@@ -309,14 +355,16 @@ export default function KolaborasiPage() {
 
   async function handleSubmit(event) {
     event.preventDefault();
-
     setErrorMessage("");
     setSuccessMessage("");
 
+    if (!isOwner) {
+      router.replace("/umkm");
+      return;
+    }
+
     if (!supabase) {
-      setErrorMessage(
-        "Koneksi Supabase belum tersedia. Periksa konfigurasi Supabase."
-      );
+      setErrorMessage("Koneksi Supabase belum tersedia.");
       return;
     }
 
@@ -326,9 +374,7 @@ export default function KolaborasiPage() {
       !form.description.trim() ||
       !form.location.trim()
     ) {
-      setErrorMessage(
-        "Lengkapi semua kolom yang wajib diisi."
-      );
+      setErrorMessage("Lengkapi semua kolom yang wajib diisi.");
       return;
     }
 
@@ -343,9 +389,21 @@ export default function KolaborasiPage() {
       if (authError) throw authError;
 
       if (!currentUser) {
-        setErrorMessage(
-          "Silakan login terlebih dahulu untuk menambahkan peluang kolaborasi."
-        );
+        router.replace("/login");
+        return;
+      }
+
+      const { data: profile, error: profileError } =
+        await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", currentUser.id)
+          .maybeSingle();
+
+      if (profileError) throw profileError;
+
+      if (profile?.role !== "pemilik_umkm") {
+        router.replace("/umkm");
         return;
       }
 
@@ -385,7 +443,6 @@ export default function KolaborasiPage() {
       );
     } catch (error) {
       console.error("Gagal menyimpan peluang:", error);
-
       setErrorMessage(
         `Peluang gagal disimpan: ${getErrorMessage(error)}`
       );
@@ -394,18 +451,27 @@ export default function KolaborasiPage() {
     }
   }
 
-  // Hapus hanya peluang yang dimiliki akun yang sedang login.
   async function handleDelete(item) {
+    if (!isOwner) {
+      router.replace("/umkm");
+      return;
+    }
+
     if (!supabase) {
       setErrorMessage("Koneksi Supabase belum tersedia.");
       return;
     }
 
-    // Peluang demo tidak tersimpan di database.
     if (item.isDemo) {
       setErrorMessage("Peluang demo tidak dapat dihapus.");
       return;
     }
+
+    const confirmed = window.confirm(
+      `Yakin ingin menghapus peluang "${item.title}"? Tindakan ini tidak dapat dibatalkan.`
+    );
+
+    if (!confirmed) return;
 
     try {
       setErrorMessage("");
@@ -419,23 +485,30 @@ export default function KolaborasiPage() {
       if (authError) throw authError;
 
       if (!currentUser) {
-        setErrorMessage("Silakan login terlebih dahulu.");
+        router.replace("/login");
         return;
       }
 
-      // Pemeriksaan kepemilikan sebelum penghapusan.
+      const { data: profile, error: profileError } =
+        await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", currentUser.id)
+          .maybeSingle();
+
+      if (profileError) throw profileError;
+
+      if (profile?.role !== "pemilik_umkm") {
+        router.replace("/umkm");
+        return;
+      }
+
       if (item.owner_id !== currentUser.id) {
         setErrorMessage(
           "Kamu hanya dapat menghapus peluang yang kamu ajukan sendiri."
         );
         return;
       }
-
-      const confirmed = window.confirm(
-        `Yakin ingin menghapus peluang "${item.title}"? Tindakan ini tidak dapat dibatalkan.`
-      );
-
-      if (!confirmed) return;
 
       setDeletingId(item.id);
 
@@ -448,31 +521,23 @@ export default function KolaborasiPage() {
 
       if (error) throw error;
 
-      // Jika tidak ada baris terhapus, tampilkan informasi kegagalan.
       if (!data || data.length === 0) {
         throw new Error(
           "Peluang tidak terhapus. Periksa kebijakan akses database."
         );
       }
 
-      // Perbarui daftar tanpa perlu memuat ulang halaman.
       setOpportunities((previous) =>
-        previous.filter(
-          (opportunity) => opportunity.id !== item.id
-        )
+        previous.filter((opportunity) => opportunity.id !== item.id)
       );
 
-      // Tutup modal jika peluang yang dihapus sedang dibuka.
       setSelectedOpportunity((previous) =>
         previous?.id === item.id ? null : previous
       );
 
-      setSuccessMessage(
-        "Peluang kolaborasi berhasil dihapus."
-      );
+      setSuccessMessage("Peluang kolaborasi berhasil dihapus.");
     } catch (error) {
       console.error("Gagal menghapus peluang:", error);
-
       setErrorMessage(
         `Peluang gagal dihapus: ${getErrorMessage(error)}`
       );
@@ -484,6 +549,19 @@ export default function KolaborasiPage() {
   const publishedCount = opportunities.filter(
     (item) => !item.isDemo
   ).length;
+
+  if (!accessChecked || !isOwner) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 px-5">
+        <div className="text-center">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-700" />
+          <p className="mt-4 text-sm font-medium text-slate-600">
+            Memeriksa akses akun...
+          </p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-800">
@@ -498,33 +576,25 @@ export default function KolaborasiPage() {
           </a>
 
           <div className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex">
-            <a
-              href="/umkm"
-              className="transition hover:text-blue-700"
-            >
+            <a href="/umkm" className="transition hover:text-blue-700">
               Jelajahi UMKM
             </a>
-
             <a
               href="/kolaborasi"
               className="font-semibold text-blue-700"
             >
               Kolaborasi
             </a>
-
-            <a
-              href="/asisten"
-              className="transition hover:text-blue-700"
-            >
+            <a href="/asisten" className="transition hover:text-blue-700">
               Asisten LOKARA
             </a>
           </div>
 
           <a
-            href={user ? "/dashboard" : "/login"}
+            href="/dashboard"
             className="rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
           >
-            {user ? "Dashboard" : "Masuk"}
+            Dashboard
           </a>
         </div>
       </nav>
@@ -532,7 +602,6 @@ export default function KolaborasiPage() {
       {/* HERO */}
       <section className="relative overflow-hidden bg-gradient-to-br from-blue-700 via-blue-700 to-indigo-800">
         <div className="pointer-events-none absolute -right-16 -top-24 h-72 w-72 rounded-full bg-white/10 blur-3xl" />
-
         <div className="pointer-events-none absolute -bottom-28 left-1/4 h-72 w-72 rounded-full bg-cyan-300/10 blur-3xl" />
 
         <div className="relative mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-8 md:grid-cols-[1.3fr_0.7fr] md:items-center md:py-24">
@@ -547,9 +616,9 @@ export default function KolaborasiPage() {
             </h1>
 
             <p className="mt-5 max-w-2xl text-base leading-8 text-blue-100 sm:text-lg">
-              Temukan mitra usaha, bangun jaringan, dan
-              ciptakan peluang kolaborasi baru bersama
-              pelaku UMKM lainnya melalui LOKARA.
+              Temukan mitra usaha, bangun jaringan, dan ciptakan
+              peluang kolaborasi baru bersama pelaku UMKM lainnya
+              melalui LOKARA.
             </p>
 
             <div className="mt-8 flex flex-wrap gap-3">
@@ -573,11 +642,9 @@ export default function KolaborasiPage() {
           <div className="grid grid-cols-2 gap-4">
             <div className="rounded-3xl border border-white/15 bg-white/10 p-6 backdrop-blur">
               <div className="text-3xl">🔎</div>
-
               <p className="mt-5 text-3xl font-black text-white">
                 {opportunities.length}
               </p>
-
               <p className="mt-1 text-sm leading-6 text-blue-100">
                 Peluang ditampilkan
               </p>
@@ -585,11 +652,9 @@ export default function KolaborasiPage() {
 
             <div className="mt-8 rounded-3xl border border-white/15 bg-white/10 p-6 backdrop-blur">
               <div className="text-3xl">🌱</div>
-
               <p className="mt-5 text-3xl font-black text-white">
                 {publishedCount}
               </p>
-
               <p className="mt-1 text-sm leading-6 text-blue-100">
                 Data dari database
               </p>
@@ -599,10 +664,9 @@ export default function KolaborasiPage() {
               <p className="font-semibold text-white">
                 Satu kolaborasi, banyak kemungkinan.
               </p>
-
               <p className="mt-1 text-sm leading-6 text-blue-100">
-                Temukan mitra yang tepat untuk memperluas
-                jaringan dan mengembangkan usahamu.
+                Temukan mitra yang tepat untuk memperluas jaringan
+                dan mengembangkan usahamu.
               </p>
             </div>
           </div>
@@ -620,7 +684,7 @@ export default function KolaborasiPage() {
           </div>
         )}
 
-        {errorMessage && (
+        {errorMessage && !showForm && (
           <div
             role="alert"
             className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"
@@ -636,44 +700,30 @@ export default function KolaborasiPage() {
         id="daftar-kolaborasi"
         className="mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16"
       >
-        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-sm font-bold uppercase tracking-[0.18em] text-blue-700">
-              Temukan Peluang
-            </p>
-
-            <h2 className="mt-2 text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">
-              Jelajahi Kolaborasi
-            </h2>
-
-            <p className="mt-3 max-w-2xl leading-7 text-slate-600">
-              Cari peluang yang sesuai dengan kebutuhan dan
-              bidang usahamu.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={openForm}
-            className="shrink-0 rounded-xl bg-blue-700 px-5 py-3 font-semibold text-white transition hover:bg-blue-800"
-          >
-            + Tambah Peluang
-          </button>
+        <div>
+          <p className="text-sm font-bold uppercase tracking-[0.18em] text-blue-700">
+            Temukan Peluang
+          </p>
+          <h2 className="mt-2 text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">
+            Jelajahi Kolaborasi
+          </h2>
+          <p className="mt-3 max-w-2xl leading-7 text-slate-600">
+            Cari peluang yang sesuai dengan kebutuhan dan bidang
+            usahamu.
+          </p>
         </div>
 
-        {/* PENCARIAN */}
+        {/* TOMBOL TAMBAH PELUANG DI BAGIAN INI DIHAPUS */}
+
         <div className="mt-8 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-[1fr_210px_220px]">
           <div className="relative">
             <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg">
               🔍
             </span>
-
             <input
               type="search"
               value={search}
-              onChange={(event) =>
-                setSearch(event.target.value)
-              }
+              onChange={(event) => setSearch(event.target.value)}
               placeholder="Cari peluang, usaha, atau lokasi..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-11 pr-4 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"
             />
@@ -681,9 +731,7 @@ export default function KolaborasiPage() {
 
           <select
             value={categoryFilter}
-            onChange={(event) =>
-              setCategoryFilter(event.target.value)
-            }
+            onChange={(event) => setCategoryFilter(event.target.value)}
             className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-blue-500"
           >
             {CATEGORIES.map((category) => (
@@ -695,17 +743,11 @@ export default function KolaborasiPage() {
 
           <select
             value={typeFilter}
-            onChange={(event) =>
-              setTypeFilter(event.target.value)
-            }
+            onChange={(event) => setTypeFilter(event.target.value)}
             className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-blue-500"
           >
             <option value="Semua">Semua Jenis</option>
-
-            <option value="Mencari Mitra">
-              Mencari Mitra
-            </option>
-
+            <option value="Mencari Mitra">Mencari Mitra</option>
             <option value="Menawarkan Kerja Sama">
               Menawarkan Kerja Sama
             </option>
@@ -746,16 +788,13 @@ export default function KolaborasiPage() {
         ) : filteredOpportunities.length === 0 ? (
           <div className="mt-6 rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
             <div className="text-5xl">🔎</div>
-
             <h3 className="mt-4 text-xl font-bold text-slate-900">
               Peluang belum ditemukan
             </h3>
-
             <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-600">
               Coba gunakan kata kunci lain atau ubah filter
               pencarianmu.
             </p>
-
             <button
               type="button"
               onClick={() => {
@@ -779,7 +818,6 @@ export default function KolaborasiPage() {
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-lg font-black text-blue-700">
                     {getInitials(item.business)}
                   </div>
-
                   <span
                     className={`rounded-full px-3 py-1.5 text-xs font-bold ${
                       item.type === "Mencari Mitra"
@@ -795,21 +833,17 @@ export default function KolaborasiPage() {
                   <span className="text-xs font-bold uppercase tracking-wider text-blue-700">
                     {item.category}
                   </span>
-
                   <h3 className="mt-2 text-xl font-bold leading-snug text-slate-900 transition group-hover:text-blue-700">
                     {item.title}
                   </h3>
-
                   <p className="mt-2 text-sm font-semibold text-slate-600">
                     {item.business}
                   </p>
-
                   <p className="mt-3 line-clamp-3 text-sm leading-6 text-slate-600">
                     {item.description}
                   </p>
                 </div>
 
-                {/* TOMBOL DETAIL DAN HAPUS */}
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
                   <span className="text-xs text-slate-500">
                     📍 {item.location}
@@ -818,9 +852,10 @@ export default function KolaborasiPage() {
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      onClick={() =>
-                        setSelectedOpportunity(item)
-                      }
+                      onClick={() => {
+                        setErrorMessage("");
+                        setSelectedOpportunity(item);
+                      }}
                       className="text-sm font-bold text-blue-700 transition hover:text-blue-900"
                     >
                       Lihat Detail →
@@ -851,20 +886,13 @@ export default function KolaborasiPage() {
       {/* FOOTER */}
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-5 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <a
-            href="/"
-            className="text-xl font-black text-blue-700"
-          >
+          <a href="/" className="text-xl font-black text-blue-700">
             LOKARA<span className="text-slate-800">.</span>
           </a>
-
           <p className="text-sm text-slate-500">
             Menghubungkan UMKM, membuka peluang pertumbuhan.
           </p>
-
-          <p className="text-xs text-slate-400">
-            © 2026 LOKARA
-          </p>
+          <p className="text-xs text-slate-400">© 2026 LOKARA</p>
         </div>
       </footer>
 
@@ -888,7 +916,6 @@ export default function KolaborasiPage() {
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-xl font-black text-blue-700">
                 {getInitials(selectedOpportunity.business)}
               </div>
-
               <button
                 type="button"
                 aria-label="Tutup detail"
@@ -903,7 +930,6 @@ export default function KolaborasiPage() {
               <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">
                 {selectedOpportunity.category}
               </span>
-
               <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700">
                 {selectedOpportunity.type}
               </span>
@@ -915,7 +941,6 @@ export default function KolaborasiPage() {
             >
               {selectedOpportunity.title}
             </h2>
-
             <p className="mt-2 font-semibold text-slate-600">
               {selectedOpportunity.business}
             </p>
@@ -925,7 +950,6 @@ export default function KolaborasiPage() {
                 <h3 className="text-sm font-bold text-slate-900">
                   Tentang Peluang
                 </h3>
-
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-600">
                   {selectedOpportunity.description}
                 </p>
@@ -935,7 +959,6 @@ export default function KolaborasiPage() {
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   Lokasi Usaha
                 </p>
-
                 <p className="mt-2 text-sm font-semibold text-slate-800">
                   📍 {selectedOpportunity.location}
                 </p>
@@ -945,33 +968,34 @@ export default function KolaborasiPage() {
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   Dipublikasikan
                 </p>
-
                 <p className="mt-1 text-sm text-slate-700">
                   {formatDate(selectedOpportunity.created_at)}
                 </p>
               </div>
 
-              {selectedOpportunity.contact_info && (
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Informasi Kontak
-                  </p>
-
-                  <p className="mt-2 break-words text-sm text-slate-700">
-                    {selectedOpportunity.contact_info}
+              {selectedOpportunity.isDemo && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                  <p className="font-bold">Informasi demonstrasi</p>
+                  <p className="mt-1">
+                    Peluang ini merupakan data contoh. Tombol WhatsApp
+                    menggunakan nomor dummy untuk pratinjau, bukan
+                    kontak asli pemilik usaha.
                   </p>
                 </div>
-              )}
-
-              {selectedOpportunity.isDemo && (
-                <p className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-800">
-                  Ini merupakan data contoh untuk pratinjau.
-                  Informasi kontak dan detail asli belum tersedia.
-                </p>
               )}
             </div>
 
             <div className="mt-7 flex flex-col gap-3">
+              <a
+                href={getWhatsAppUrl(selectedOpportunity)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3.5 text-center font-bold text-white transition hover:bg-emerald-700"
+              >
+                <span className="text-lg">✆</span>
+                Hubungi via WhatsApp
+              </a>
+
               {user &&
                 !selectedOpportunity.isDemo &&
                 selectedOpportunity.owner_id === user.id && (
@@ -999,7 +1023,7 @@ export default function KolaborasiPage() {
         </div>
       )}
 
-      {/* MODAL TAMBAH PELUANG */}
+      {/* MODAL AJUKAN KOLABORASI */}
       {showForm && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4 backdrop-blur-sm"
@@ -1021,17 +1045,15 @@ export default function KolaborasiPage() {
                 <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">
                   Ruang Kolaborasi
                 </p>
-
                 <h2
                   id="form-title"
                   className="mt-2 text-2xl font-black text-slate-900"
                 >
                   Ajukan Peluang
                 </h2>
-
                 <p className="mt-2 text-sm leading-6 text-slate-600">
-                  Bagikan kebutuhan atau penawaran kerja sama
-                  agar dapat ditemukan oleh UMKM lainnya.
+                  Bagikan kebutuhan atau penawaran kerja sama agar
+                  dapat ditemukan oleh UMKM lainnya.
                 </p>
               </div>
 
@@ -1049,10 +1071,7 @@ export default function KolaborasiPage() {
               </button>
             </div>
 
-            <form
-              onSubmit={handleSubmit}
-              className="mt-7 space-y-5"
-            >
+            <form onSubmit={handleSubmit} className="mt-7 space-y-5">
               <div>
                 <label
                   htmlFor="opportunity-title"
@@ -1060,7 +1079,6 @@ export default function KolaborasiPage() {
                 >
                   Judul peluang *
                 </label>
-
                 <input
                   id="opportunity-title"
                   type="text"
@@ -1082,7 +1100,6 @@ export default function KolaborasiPage() {
                 >
                   Nama usaha *
                 </label>
-
                 <input
                   id="business-name"
                   type="text"
@@ -1105,7 +1122,6 @@ export default function KolaborasiPage() {
                   >
                     Kategori *
                   </label>
-
                   <select
                     id="opportunity-category"
                     required
@@ -1116,8 +1132,7 @@ export default function KolaborasiPage() {
                     className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   >
                     {CATEGORIES.filter(
-                      (category) =>
-                        category !== "Semua Kategori"
+                      (category) => category !== "Semua Kategori"
                     ).map((category) => (
                       <option key={category} value={category}>
                         {category}
@@ -1133,7 +1148,6 @@ export default function KolaborasiPage() {
                   >
                     Jenis peluang *
                   </label>
-
                   <select
                     id="opportunity-type"
                     required
@@ -1143,10 +1157,7 @@ export default function KolaborasiPage() {
                     }
                     className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   >
-                    <option value="Mencari Mitra">
-                      Mencari Mitra
-                    </option>
-
+                    <option value="Mencari Mitra">Mencari Mitra</option>
                     <option value="Menawarkan Kerja Sama">
                       Menawarkan Kerja Sama
                     </option>
@@ -1161,7 +1172,6 @@ export default function KolaborasiPage() {
                 >
                   Lokasi usaha *
                 </label>
-
                 <input
                   id="opportunity-location"
                   type="text"
@@ -1183,7 +1193,6 @@ export default function KolaborasiPage() {
                 >
                   Deskripsi peluang *
                 </label>
-
                 <textarea
                   id="opportunity-description"
                   required
@@ -1192,15 +1201,11 @@ export default function KolaborasiPage() {
                   rows={5}
                   value={form.description}
                   onChange={(event) =>
-                    updateForm(
-                      "description",
-                      event.target.value
-                    )
+                    updateForm("description", event.target.value)
                   }
                   placeholder="Jelaskan kebutuhan, bentuk kerja sama, dan mitra yang kamu cari..."
                   className="w-full resize-y rounded-xl border border-slate-200 px-4 py-3 text-sm leading-6 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                 />
-
                 <p className="mt-1 text-right text-xs text-slate-400">
                   {form.description.length}/3000 karakter
                 </p>
@@ -1227,15 +1232,12 @@ export default function KolaborasiPage() {
                 >
                   Batal
                 </button>
-
                 <button
                   type="submit"
                   disabled={saving}
                   className="rounded-xl bg-blue-700 px-6 py-3 text-sm font-bold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {saving
-                    ? "Menyimpan..."
-                    : "Publikasikan Peluang"}
+                  {saving ? "Menyimpan..." : "Publikasikan Peluang"}
                 </button>
               </div>
             </form>

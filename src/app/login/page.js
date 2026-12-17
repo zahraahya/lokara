@@ -8,12 +8,10 @@ export default function LoginPage() {
   const [mode, setMode] = useState("login");
   const [role, setRole] = useState("umkm");
   const [showPassword, setShowPassword] = useState(false);
-
   const [fullName, setFullName] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-
   const [notice, setNotice] = useState("");
   const [noticeType, setNoticeType] = useState("error");
   const [loading, setLoading] = useState(false);
@@ -25,27 +23,54 @@ export default function LoginPage() {
 
   function getErrorMessage(error) {
     const message = error?.message || "";
+    const lower = message.toLowerCase();
 
-    if (message.toLowerCase().includes("invalid login credentials")) {
+    if (lower.includes("invalid login credentials")) {
       return "Email atau kata sandi salah. Periksa kembali akunmu.";
     }
 
-    if (message.toLowerCase().includes("email not confirmed")) {
+    if (lower.includes("email not confirmed")) {
       return "Email belum dikonfirmasi. Periksa emailmu terlebih dahulu.";
     }
 
-    if (message.toLowerCase().includes("user already registered")) {
+    if (lower.includes("user already registered")) {
       return "Email ini sudah terdaftar. Silakan masuk.";
     }
 
     if (
-      message.toLowerCase().includes("row-level security") ||
-      message.toLowerCase().includes("permission denied")
+      lower.includes("row-level security") ||
+      lower.includes("permission denied")
     ) {
-      return "Akun berhasil dikenali, tetapi akses database ditolak. Periksa kebijakan RLS Supabase.";
+      return "Akses database ditolak. Periksa kebijakan RLS Supabase.";
+    }
+
+    if (lower.includes("email rate limit exceeded")) {
+      return "Batas pengiriman email tercapai. Tunggu sebelum mencoba lagi.";
     }
 
     return message || "Terjadi kesalahan. Silakan coba lagi.";
+  }
+
+  async function handleGoogleLogin() {
+    if (!supabase) {
+      showMessage("Konfigurasi Supabase belum tersedia.");
+      return;
+    }
+
+    setLoading(true);
+    setNotice("");
+
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback`,
+      },
+    });
+
+    if (error) {
+      showMessage(getErrorMessage(error));
+      setLoading(false);
+    }
   }
 
   async function prepareUser(user) {
@@ -55,18 +80,17 @@ export default function LoginPage() {
 
     const metadata = user.user_metadata || {};
 
-    // Cari profil pengguna terlebih dahulu.
-    const { data: existingProfile, error: readError } = await supabase
-      .from("profiles")
-      .select("id, full_name, role")
-      .eq("id", user.id)
-      .maybeSingle();
+    const { data: existingProfile, error: profileReadError } =
+      await supabase
+        .from("profiles")
+        .select("id, full_name, role")
+        .eq("id", user.id)
+        .maybeSingle();
 
-    if (readError) throw readError;
+    if (profileReadError) throw profileReadError;
 
     let userRole = existingProfile?.role;
 
-    // Jika profil belum ada, tentukan role akun.
     if (!userRole) {
       if (
         metadata.role === "pemilik_umkm" ||
@@ -74,56 +98,45 @@ export default function LoginPage() {
       ) {
         userRole = metadata.role;
       } else {
-        // Akun demo yang sudah memiliki usaha dianggap pemilik UMKM.
-        const { data: businesses, error: businessReadError } =
+        const { data: businesses, error: businessError } =
           await supabase
             .from("umkm_businesses")
             .select("id")
             .eq("owner_id", user.id)
             .limit(1);
 
-        if (businessReadError) throw businessReadError;
+        if (businessError) throw businessError;
 
         userRole =
-          businesses && businesses.length > 0
-            ? "pemilik_umkm"
-            : "pelanggan";
+          businesses?.length > 0 ? "pemilik_umkm" : "pelanggan";
       }
     }
 
-    const name =
-      existingProfile?.full_name ||
-      metadata.full_name ||
-      user.email?.split("@")[0] ||
-      "";
-
-    // Buat profil jika belum tersedia.
     if (!existingProfile) {
-      const { error: profileError } = await supabase
-        .from("profiles")
-        .insert({
-          id: user.id,
-          full_name: name,
-          role: userRole,
-        });
+      const { error } = await supabase.from("profiles").insert({
+        id: user.id,
+        full_name:
+          metadata.full_name ||
+          metadata.name ||
+          user.email?.split("@")[0] ||
+          "",
+        role: userRole,
+      });
 
-      if (profileError) throw profileError;
+      if (error) throw error;
     }
 
-    // Untuk pemilik baru, buat draft usaha agar dapat dikelola.
-    // Tidak membuat usaha kedua jika pemilik sudah memiliki usaha.
     if (userRole === "pemilik_umkm" && metadata.business_name) {
-      const { data: ownedBusinesses, error: ownedError } =
-        await supabase
-          .from("umkm_businesses")
-          .select("id")
-          .eq("owner_id", user.id)
-          .limit(1);
+      const { data: businesses, error } = await supabase
+        .from("umkm_businesses")
+        .select("id")
+        .eq("owner_id", user.id)
+        .limit(1);
 
-      if (ownedError) throw ownedError;
+      if (error) throw error;
 
-      if (!ownedBusinesses || ownedBusinesses.length === 0) {
-        const { error: insertBusinessError } = await supabase
+      if (!businesses?.length) {
+        const { error: insertError } = await supabase
           .from("umkm_businesses")
           .insert({
             owner_id: user.id,
@@ -135,7 +148,7 @@ export default function LoginPage() {
             status: "draft",
           });
 
-        if (insertBusinessError) throw insertBusinessError;
+        if (insertError) throw insertError;
       }
     }
 
@@ -146,9 +159,7 @@ export default function LoginPage() {
     e.preventDefault();
 
     if (!supabase) {
-      showMessage(
-        "Konfigurasi Supabase belum terbaca. Periksa file .env.local lalu restart server."
-      );
+      showMessage("Konfigurasi Supabase belum tersedia.");
       return;
     }
 
@@ -164,6 +175,7 @@ export default function LoginPage() {
           email: email.trim(),
           password,
           options: {
+            emailRedirectTo: `${window.location.origin}/auth/callback`,
             data: {
               full_name: fullName.trim(),
               role: selectedRole,
@@ -180,7 +192,6 @@ export default function LoginPage() {
           throw new Error("Pendaftaran belum berhasil. Coba kembali.");
         }
 
-        // Jika konfirmasi email dimatikan, sesi biasanya langsung tersedia.
         if (data.session) {
           const userRole = await prepareUser(data.user);
 
@@ -190,10 +201,8 @@ export default function LoginPage() {
           return;
         }
 
-        // Jika konfirmasi email diaktifkan, profil dibuat saat pengguna
-        // masuk setelah email dikonfirmasi.
         showMessage(
-          "Pendaftaran berhasil! Periksa email untuk konfirmasi akun. Setelah itu, masuk menggunakan email dan kata sandi yang kamu daftarkan.",
+          "Pendaftaran berhasil. Periksa email untuk konfirmasi akun, lalu masuk kembali.",
           "success"
         );
 
@@ -334,7 +343,34 @@ export default function LoginPage() {
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+          <button
+            type="button"
+            onClick={handleGoogleLogin}
+            disabled={loading}
+            className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5 font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-60"
+          >
+            <svg
+              viewBox="0 0 48 48"
+              className="h-5 w-5"
+              aria-hidden="true"
+            >
+              <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.5 5.4 3 13.3l7.8 6.1C12.5 13.6 17.8 9.5 24 9.5Z" />
+              <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 6.9-10.1 6.9-17.6Z" />
+              <path fill="#FBBC05" d="M10.8 28.6a14.5 14.5 0 0 1 0-9.2L3 13.3a24 24 0 0 0 0 21.4l7.8-6.1Z" />
+              <path fill="#34A853" d="M24 48c6.2 0 11.4-2 15.2-5.9l-7.6-5.9c-2.1 1.4-4.6 2.2-7.6 2.2-6.2 0-11.5-4.1-13.2-9.9L3 34.7C6.5 42.6 14.6 48 24 48Z" />
+            </svg>
+            {loading ? "Memproses..." : "Lanjutkan dengan Google"}
+          </button>
+
+          <div className="my-5 flex items-center gap-4">
+            <div className="h-px flex-1 bg-slate-200" />
+            <span className="text-xs font-medium text-slate-400">
+              ATAU DENGAN EMAIL
+            </span>
+            <div className="h-px flex-1 bg-slate-200" />
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-5">
             {mode === "register" && (
               <>
                 <label className="block text-sm font-bold text-slate-700">
@@ -342,7 +378,6 @@ export default function LoginPage() {
                   <input
                     required
                     autoComplete="name"
-                    type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Masukkan nama lengkap"
@@ -354,19 +389,10 @@ export default function LoginPage() {
                   <legend className="text-sm font-bold text-slate-700">
                     Jenis akun
                   </legend>
-
                   <div className="mt-3 grid grid-cols-2 gap-3">
                     {[
-                      {
-                        value: "umkm",
-                        title: "Pemilik UMKM",
-                        desc: "Kelola usaha",
-                      },
-                      {
-                        value: "masyarakat",
-                        title: "Masyarakat",
-                        desc: "Jelajahi usaha",
-                      },
+                      { value: "umkm", title: "Pemilik UMKM", desc: "Kelola usaha" },
+                      { value: "masyarakat", title: "Masyarakat", desc: "Jelajahi usaha" },
                     ].map((item) => (
                       <button
                         key={item.value}
@@ -378,12 +404,8 @@ export default function LoginPage() {
                             : "border-slate-200 bg-white hover:border-blue-200"
                         }`}
                       >
-                        <span className="block text-sm font-bold">
-                          {item.title}
-                        </span>
-                        <span className="mt-1 block text-xs text-slate-500">
-                          {item.desc}
-                        </span>
+                        <span className="block text-sm font-bold">{item.title}</span>
+                        <span className="mt-1 block text-xs text-slate-500">{item.desc}</span>
                       </button>
                     ))}
                   </div>
@@ -394,7 +416,6 @@ export default function LoginPage() {
                     Nama usaha
                     <input
                       required
-                      type="text"
                       value={businessName}
                       onChange={(e) => setBusinessName(e.target.value)}
                       placeholder="Contoh: Dapur Bu Rina"
@@ -419,21 +440,29 @@ export default function LoginPage() {
             </label>
 
             <label className="block text-sm font-bold text-slate-700">
-              Kata sandi
+              <span className="flex items-center justify-between gap-2">
+                <span>Kata sandi</span>
+                {mode === "login" && (
+                  <a
+                    href="/forgot-password"
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-800"
+                  >
+                    Lupa kata sandi?
+                  </a>
+                )}
+              </span>
+
               <div className="relative mt-2">
                 <input
                   required
                   minLength={6}
-                  autoComplete={
-                    mode === "login" ? "current-password" : "new-password"
-                  }
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimal 6 karakter"
                   className={`${inputClass} mt-0 pr-24`}
                 />
-
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}

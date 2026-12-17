@@ -1,7 +1,9 @@
+
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import AccountMenu from "@/components/AccountMenu";
+import { supabase } from "@/lib/supabase";
 
 const suggestions = [
   "Bagaimana cara meningkatkan penjualan UMKM?",
@@ -10,20 +12,12 @@ const suggestions = [
   "Bagaimana cara promosi lewat media sosial?",
 ];
 
-/**
- * Membersihkan karakter escape Markdown yang kadang ikut
- * dikirim oleh model, misalnya \*\*teks\*\*.
- */
 function normalizeMarkdown(value) {
   return String(value || "")
     .replace(/\r\n?/g, "\n")
     .replace(/\\([`*_{}\[\]()#+\-.!>])/g, "$1");
 }
 
-/**
- * Mengubah format inline seperti **tebal**, *miring*,
- * dan `kode` menjadi elemen React.
- */
 function renderInline(text, keyPrefix = "inline") {
   const pattern =
     /(\*\*[\s\S]+?\*\*|__[\s\S]+?__|`[^`\n]+`|\*[^*\n]+?\*|_[^_\n]+?_)/g;
@@ -72,19 +66,11 @@ function renderInline(text, keyPrefix = "inline") {
       );
     }
 
-    if (
-      part.startsWith("*") &&
-      part.endsWith("*") &&
-      part.length >= 2
-    ) {
+    if (part.startsWith("*") && part.endsWith("*") && part.length >= 2) {
       return <em key={key}>{part.slice(1, -1)}</em>;
     }
 
-    if (
-      part.startsWith("_") &&
-      part.endsWith("_") &&
-      part.length >= 2
-    ) {
+    if (part.startsWith("_") && part.endsWith("_") && part.length >= 2) {
       return <em key={key}>{part.slice(1, -1)}</em>;
     }
 
@@ -92,11 +78,6 @@ function renderInline(text, keyPrefix = "inline") {
   });
 }
 
-/**
- * Renderer Markdown sederhana tanpa instalasi paket tambahan.
- * Mendukung heading, bold, italic, bullet, daftar angka,
- * blockquote, garis pemisah, dan blok kode.
- */
 function AssistantMarkdown({ text }) {
   const markdown = normalizeMarkdown(text);
   const lines = markdown.split("\n");
@@ -115,6 +96,7 @@ function AssistantMarkdown({ text }) {
   const isHeading = (line) => /^#{1,6}\s+/.test(line);
   const isHorizontalRule = (line) =>
     /^(-{3,}|\*{3,}|_{3,})$/.test(line.trim());
+
   const isBlockStart = (line) => {
     const value = line.trim();
 
@@ -129,15 +111,13 @@ function AssistantMarkdown({ text }) {
   };
 
   while (index < lines.length) {
-    const rawLine = lines[index];
-    const line = rawLine.trim();
+    const line = lines[index].trim();
 
     if (!line) {
       index += 1;
       continue;
     }
 
-    // Blok kode
     if (line.startsWith("```")) {
       index += 1;
       const codeLines = [];
@@ -169,20 +149,15 @@ function AssistantMarkdown({ text }) {
       continue;
     }
 
-    // Garis pemisah
     if (isHorizontalRule(line)) {
       blocks.push(
-        <hr
-          key={makeKey("rule")}
-          className="border-slate-200"
-        />
+        <hr key={makeKey("rule")} className="border-slate-200" />
       );
 
       index += 1;
       continue;
     }
 
-    // Heading dengan tanda #
     const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
 
     if (headingMatch) {
@@ -207,19 +182,13 @@ function AssistantMarkdown({ text }) {
       continue;
     }
 
-    // Daftar dengan bullet
     if (isBullet(line)) {
       const items = [];
 
-      while (
-        index < lines.length &&
-        isBullet(lines[index].trim())
-      ) {
-        const itemText = lines[index]
-          .trim()
-          .replace(/^[-*+]\s+/, "");
-
-        items.push(itemText);
+      while (index < lines.length && isBullet(lines[index].trim())) {
+        items.push(
+          lines[index].trim().replace(/^[-*+]\s+/, "")
+        );
         index += 1;
       }
 
@@ -239,19 +208,13 @@ function AssistantMarkdown({ text }) {
       continue;
     }
 
-    // Daftar bernomor
     if (isNumbered(line)) {
       const items = [];
 
-      while (
-        index < lines.length &&
-        isNumbered(lines[index].trim())
-      ) {
-        const itemText = lines[index]
-          .trim()
-          .replace(/^\d+[.)]\s+/, "");
-
-        items.push(itemText);
+      while (index < lines.length && isNumbered(lines[index].trim())) {
+        items.push(
+          lines[index].trim().replace(/^\d+[.)]\s+/, "")
+        );
         index += 1;
       }
 
@@ -271,7 +234,6 @@ function AssistantMarkdown({ text }) {
       continue;
     }
 
-    // Kutipan
     if (line.startsWith(">")) {
       const quoteLines = [];
 
@@ -292,7 +254,10 @@ function AssistantMarkdown({ text }) {
         >
           {quoteLines.map((quoteLine, quoteIndex) => (
             <p key={quoteIndex}>
-              {renderInline(quoteLine, `quote-${blockNumber}-${quoteIndex}`)}
+              {renderInline(
+                quoteLine,
+                `quote-${blockNumber}-${quoteIndex}`
+              )}
             </p>
           ))}
         </blockquote>
@@ -301,7 +266,6 @@ function AssistantMarkdown({ text }) {
       continue;
     }
 
-    // Paragraf biasa. Satukan baris yang bukan blok Markdown.
     const paragraphLines = [line];
     index += 1;
 
@@ -317,10 +281,7 @@ function AssistantMarkdown({ text }) {
     }
 
     blocks.push(
-      <p
-        key={makeKey("paragraph")}
-        className="leading-7"
-      >
+      <p key={makeKey("paragraph")} className="leading-7">
         {renderInline(
           paragraphLines.join(" "),
           `paragraph-${blockNumber}`
@@ -329,11 +290,7 @@ function AssistantMarkdown({ text }) {
     );
   }
 
-  return (
-    <div className="space-y-3 break-words">
-      {blocks}
-    </div>
-  );
+  return <div className="space-y-3 break-words">{blocks}</div>;
 }
 
 export default function AsistenPage() {
@@ -347,6 +304,62 @@ export default function AsistenPage() {
   const [question, setQuestion] = useState("");
   const [sending, setSending] = useState(false);
   const [aiMode, setAiMode] = useState("ready");
+  const [userRole, setUserRole] = useState(null);
+  const [roleChecked, setRoleChecked] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadUserRole() {
+      try {
+        if (!supabase) {
+          if (active) setRoleChecked(true);
+          return;
+        }
+
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError || !user) {
+          if (active) {
+            setUserRole(null);
+            setRoleChecked(true);
+          }
+          return;
+        }
+
+        const { data: profile, error: profileError } = await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        if (active) {
+          setUserRole(
+            !profileError && profile?.role === "pemilik_umkm"
+              ? "pemilik_umkm"
+              : "pelanggan"
+          );
+          setRoleChecked(true);
+        }
+      } catch (error) {
+        console.error("Gagal memeriksa role pengguna:", error);
+
+        if (active) {
+          setUserRole("pelanggan");
+          setRoleChecked(true);
+        }
+      }
+    }
+
+    loadUserRole();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function sendMessage(text = question) {
     const value = text.trim();
@@ -399,6 +412,8 @@ export default function AsistenPage() {
     }
   }
 
+  const isOwner = roleChecked && userRole === "pemilik_umkm";
+
   return (
     <main className="min-h-screen bg-slate-50 text-slate-800">
       <nav className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -414,15 +429,22 @@ export default function AsistenPage() {
             <a href="/" className="hover:text-blue-700">
               Beranda
             </a>
+
             <a href="/umkm" className="hover:text-blue-700">
               Jelajahi UMKM
             </a>
-            <a href="/kolaborasi" className="hover:text-blue-700">
-              Kolaborasi
-            </a>
-            <a href="/dashboard" className="hover:text-blue-700">
-              Dashboard
-            </a>
+
+            {isOwner && (
+              <>
+                <a href="/kolaborasi" className="hover:text-blue-700">
+                  Kolaborasi
+                </a>
+
+                <a href="/dashboard" className="hover:text-blue-700">
+                  Dashboard
+                </a>
+              </>
+            )}
           </div>
 
           <AccountMenu />
@@ -470,9 +492,7 @@ export default function AsistenPage() {
                   : "bg-emerald-100 text-emerald-800"
               }`}
             >
-              {aiMode === "error"
-                ? "Perlu pemeriksaan"
-                : "Gemini AI"}
+              {aiMode === "error" ? "Perlu pemeriksaan" : "Gemini AI"}
             </span>
           </div>
 
@@ -481,9 +501,7 @@ export default function AsistenPage() {
               <div
                 key={index}
                 className={`flex ${
-                  message.role === "user"
-                    ? "justify-end"
-                    : "justify-start"
+                  message.role === "user" ? "justify-end" : "justify-start"
                 }`}
               >
                 <div
@@ -591,20 +609,24 @@ export default function AsistenPage() {
           ))}
         </div>
 
-        <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 text-center">
-          <h2 className="text-lg font-bold text-slate-900">
-            Kembangkan usaha bersama UMKM lain
-          </h2>
-          <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-600">
-            Temukan peluang kerja sama yang sesuai dengan kebutuhan bisnismu.
-          </p>
-          <a
-            href="/kolaborasi"
-            className="mt-4 inline-flex items-center font-bold text-blue-700 transition hover:text-blue-900"
-          >
-            Jelajahi Kolaborasi →
-          </a>
-        </div>
+        {isOwner && (
+          <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 text-center">
+            <h2 className="text-lg font-bold text-slate-900">
+              Kembangkan usaha bersama UMKM lain
+            </h2>
+
+            <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-600">
+              Temukan peluang kerja sama yang sesuai dengan kebutuhan bisnismu.
+            </p>
+
+            <a
+              href="/kolaborasi"
+              className="mt-4 inline-flex items-center font-bold text-blue-700 transition hover:text-blue-900"
+            >
+              Jelajahi Kolaborasi →
+            </a>
+          </div>
+        )}
       </section>
 
       <footer className="border-t border-slate-200 bg-white">

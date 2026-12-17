@@ -1,1182 +1,854 @@
 "use client";
 
-import AccountMenu from "@/components/AccountMenu";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
-const CATEGORIES = [
-  "Semua",
-  "Makanan & Minuman",
-  "Minuman",
-  "Florist & Hadiah",
-  "Fashion",
-  "Kerajinan",
-  "Kecantikan",
-  "Jasa",
-  "Pertanian",
-  "Perdagangan",
-  "Lainnya",
-];
+const FAVORITES_KEY = "lokara_umkm_favorites";
 
-const CATEGORY_META = {
-  "Makanan & Minuman": {
-    emoji: "🍜",
-    image:
-      "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=1000&q=85",
-  },
-  Minuman: {
-    emoji: "🥤",
-    image:
-      "https://images.unsplash.com/photo-1517701604599-bb29b565090c?auto=format&fit=crop&w=1000&q=85",
-  },
-  "Florist & Hadiah": {
-    emoji: "💐",
-    image:
-      "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=1000&q=85",
-  },
-  Fashion: {
-    emoji: "🧵",
-    image:
-      "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1000&q=85",
-  },
-  Kerajinan: {
-    emoji: "🎨",
-    image:
-      "https://images.unsplash.com/photo-1452860606245-08befc0ff44b?auto=format&fit=crop&w=1000&q=85",
-  },
-  Kecantikan: {
-    emoji: "✦",
-    image:
-      "https://images.unsplash.com/photo-1596462502278-27bfdc403348?auto=format&fit=crop&w=1000&q=85",
-  },
-  Jasa: {
-    emoji: "✳",
-    image:
-      "https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=1000&q=85",
-  },
-  Pertanian: {
-    emoji: "🌱",
-    image:
-      "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1000&q=85",
-  },
-  Perdagangan: {
-    emoji: "🏪",
-    image:
-      "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1000&q=85",
-  },
-  Lainnya: {
-    emoji: "✳",
-    image:
-      "https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=1000&q=85",
-  },
-};
+const styles = `
+  .umkm-page { min-height: 100vh; background: #f7f9fc; color: #142b4a; }
+  .umkm-container { width: min(1160px, calc(100% - 40px)); margin: 0 auto; }
+  .umkm-nav { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:22px 0; }
+  .umkm-brand { font-size:22px; font-weight:850; letter-spacing:-1px; color:#123b70; text-decoration:none; flex-shrink:0; }
+  .umkm-navlinks { display:flex; align-items:center; gap:22px; flex-wrap:wrap; }
+  .umkm-navlinks a { color:#536780; text-decoration:none; font-size:14px; font-weight:650; transition:color .2s; }
+  .umkm-navlinks a:hover { color:#1559a6; }
+  .umkm-navlinks a.active { color:#1559a6; font-weight:850; }
+  .umkm-account-actions { display:flex; align-items:center; gap:9px; flex-shrink:0; }
+  .umkm-login { display:inline-flex; align-items:center; justify-content:center; border:1px solid #d8e2ef; border-radius:999px; padding:10px 17px; background:white; color:#123b70; font-size:13px; font-weight:750; text-decoration:none; white-space:nowrap; }
+  .umkm-login.primary { background:#174b86; border-color:#174b86; color:white; }
+  .umkm-hero { position:relative; overflow:hidden; padding:65px 50px; border-radius:28px; background:linear-gradient(120deg,#102f59,#1559a6 68%,#4e88cf); color:white; }
+  .umkm-eyebrow { font-size:11px; font-weight:800; letter-spacing:2.5px; opacity:.8; }
+  .umkm-hero h1 { max-width:720px; margin:18px 0; font-size:clamp(36px,5vw,62px); line-height:1.08; letter-spacing:-2px; }
+  .umkm-hero p { max-width:620px; color:#e1edff; line-height:1.8; font-size:15px; }
+  .umkm-pills { display:flex; gap:10px; flex-wrap:wrap; margin-top:25px; }
+  .umkm-pill { padding:9px 13px; border:1px solid #ffffff45; border-radius:999px; font-size:12px; color:white; }
+  .umkm-section { padding:58px 0 72px; }
+  .umkm-section-top { display:flex; justify-content:space-between; align-items:flex-end; gap:20px; flex-wrap:wrap; margin-bottom:25px; }
+  .umkm-eyebrow-blue { color:#3473b8; font-size:11px; font-weight:800; letter-spacing:2px; }
+  .umkm-section h2 { margin:9px 0; font-size:clamp(28px,4vw,38px); letter-spacing:-1.2px; }
+  .umkm-muted { color:#718198; line-height:1.7; font-size:14px; }
+  .umkm-search { width:100%; max-width:420px; border:1px solid #dce5ef; background:white; border-radius:13px; padding:14px 16px; font-size:14px; color:#142b4a; outline:none; }
+  .umkm-search:focus { border-color:#4385cf; box-shadow:0 0 0 3px #4385cf18; }
+  .umkm-filters { display:flex; align-items:center; gap:9px; flex-wrap:wrap; margin:24px 0 28px; }
+  .umkm-filter { cursor:pointer; border:1px solid #dce5ef; border-radius:999px; padding:10px 16px; background:white; color:#50627a; font-size:13px; font-weight:700; }
+  .umkm-filter.active { background:#143f73; border-color:#143f73; color:white; }
+  .umkm-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px; }
+  .umkm-card { min-width:0; overflow:hidden; background:white; border:1px solid #e5ebf3; border-radius:19px; transition:transform .2s,box-shadow .2s; }
+  .umkm-card:hover { transform:translateY(-3px); box-shadow:0 14px 35px #18375b0c; }
+  .umkm-photo { height:210px; position:relative; overflow:hidden; background:#eaf1f9; }
+  .umkm-photo img { width:100%; height:100%; object-fit:cover; display:block; }
+  .umkm-photo-placeholder { height:100%; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:8px; color:#6683a8; background:linear-gradient(135deg,#eaf2fb,#dce8f7); }
+  .umkm-photo-placeholder span:first-child { font-size:42px; }
+  .umkm-category { position:absolute; top:13px; left:13px; border-radius:999px; background:#ffffffed; padding:7px 11px; color:#254e7f; font-size:11px; font-weight:800; }
+  .umkm-fav { position:absolute; top:11px; right:11px; display:grid; place-items:center; width:37px; height:37px; border:0; border-radius:50%; background:#ffffffed; cursor:pointer; color:#23466f; font-size:20px; }
+  .umkm-fav.selected { color:#d43f67; }
+  .umkm-card-content { padding:19px; }
+  .umkm-card h3 { margin:0 0 9px; font-size:19px; letter-spacing:-.3px; overflow-wrap:anywhere; }
+  .umkm-location { color:#72839a; font-size:12px; margin-bottom:12px; }
+  .umkm-description { color:#62748b; font-size:13px; line-height:1.75; min-height:45px; overflow-wrap:anywhere; }
+  .umkm-price { margin:14px 0; font-size:13px; color:#244d7c; font-weight:800; }
+  .umkm-card-actions { display:flex; gap:9px; margin-top:16px; }
+  .umkm-button { display:inline-flex; justify-content:center; align-items:center; gap:7px; border-radius:10px; padding:11px 13px; font-size:12px; font-weight:800; text-decoration:none; cursor:pointer; border:1px solid #dbe5f1; background:white; color:#244b7b; }
+  .umkm-button.primary { background:#174b86; border-color:#174b86; color:white; }
+  .umkm-button:disabled { opacity:.55; cursor:not-allowed; }
+  .umkm-card-actions .umkm-button { flex:1; }
+  .umkm-state { border:1px solid #e1e9f3; background:white; border-radius:16px; padding:34px 22px; text-align:center; color:#64768d; line-height:1.8; overflow-wrap:anywhere; }
+  .umkm-retry { margin-top:15px; }
+  .umkm-footer { border-top:1px solid #e2e9f2; background:white; padding:30px 0; }
+  .umkm-footer-inner { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+  .umkm-footer p { color:#75849a; font-size:12px; margin:6px 0 0; }
+  .umkm-modal-backdrop { position:fixed; inset:0; z-index:50; display:flex; align-items:center; justify-content:center; padding:20px; background:#0b1e35a8; overflow-y:auto; }
+  .umkm-modal { position:relative; width:min(680px,100%); max-height:90vh; overflow:auto; border-radius:22px; background:white; }
+  .umkm-modal-photo { height:260px; background:#eaf1f9; }
+  .umkm-modal-photo img { width:100%; height:100%; object-fit:cover; display:block; }
+  .umkm-modal-body { padding:26px; }
+  .umkm-modal-body h2 { font-size:28px; margin:8px 0 12px; overflow-wrap:anywhere; }
+  .umkm-modal-close { position:absolute; top:13px; right:13px; z-index:2; width:39px; height:39px; border:0; border-radius:50%; background:white; color:#18385d; font-size:22px; cursor:pointer; }
+  .umkm-detail-row { padding:14px 0; border-bottom:1px solid #e8eef5; }
+  .umkm-detail-label { color:#8190a3; font-size:11px; font-weight:800; letter-spacing:1px; text-transform:uppercase; margin-bottom:6px; }
+  .umkm-detail-value { color:#354d69; font-size:14px; line-height:1.8; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .umkm-detail-value a { color:#1559a6; }
+  @media(max-width:1050px) {
+    .umkm-nav { flex-wrap:wrap; }
+    .umkm-navlinks { order:3; width:100%; justify-content:center; padding-top:8px; }
+    .umkm-account-actions { margin-left:auto; }
+  }
+  @media(max-width:850px) {
+    .umkm-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .umkm-hero { padding:45px 30px; }
+  }
+  @media(max-width:600px) {
+    .umkm-container { width:calc(100% - 28px); }
+    .umkm-nav { align-items:center; gap:13px; }
+    .umkm-brand { font-size:20px; }
+    .umkm-account-actions { gap:6px; }
+    .umkm-login { padding:9px 12px; font-size:12px; }
+    .umkm-navlinks { justify-content:flex-start; gap:10px 18px; padding:7px 0 2px; }
+    .umkm-navlinks a { font-size:13px; }
+    .umkm-hero { padding:35px 23px; border-radius:20px; }
+    .umkm-hero h1 { letter-spacing:-1.2px; }
+    .umkm-section { padding:42px 0 52px; }
+    .umkm-grid { grid-template-columns:1fr; }
+    .umkm-photo { height:230px; }
+    .umkm-footer-inner { align-items:flex-start; flex-direction:column; }
+    .umkm-modal-backdrop { padding:10px; }
+    .umkm-modal-body { padding:20px; }
+    .umkm-modal-body h2 { font-size:24px; }
+    .umkm-modal-photo { height:210px; }
+  }
+`;
 
-function normalizeCategory(value) {
-  const raw = String(value || "").trim().toLowerCase();
-
-  if (!raw) return "Lainnya";
-  if (/florist|bunga|flower|hadiah/.test(raw)) {
-    return "Florist & Hadiah";
-  }
-  if (
-    /makanan|kuliner|food|fnb|seblak|dimsum|cireng|taichan|soto|lumpia|bakery|catering/.test(
-      raw
-    )
-  ) {
-    return "Makanan & Minuman";
-  }
-  if (/minuman|drink|beverage|es kelapa|kopi|teh/.test(raw)) {
-    return "Minuman";
-  }
-  if (/fashion|busana|pakaian|baju/.test(raw)) {
-    return "Fashion";
-  }
-  if (/kerajinan|kriya|handmade/.test(raw)) {
-    return "Kerajinan";
-  }
-  if (/kecantikan|beauty|salon|skincare/.test(raw)) {
-    return "Kecantikan";
-  }
-  if (/pertanian|petani|kebun|tanaman/.test(raw)) {
-    return "Pertanian";
-  }
-  if (/perdagangan|toko|retail|dagang/.test(raw)) {
-    return "Perdagangan";
-  }
-  if (/jasa|fotokopi|fotocopy|percetakan|printing|print|service/.test(raw)) {
-    return "Jasa";
-  }
-
-  return CATEGORIES.includes(value) ? value : "Lainnya";
+function cleanText(value) {
+  if (Array.isArray(value)) return value.filter(Boolean).join(", ");
+  if (value === null || value === undefined) return "";
+  return String(value).trim();
 }
 
 function normalizeProducts(value) {
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => {
-        if (typeof item === "string") return item.trim();
-
-        if (item && typeof item === "object") {
-          return String(
-            item.name || item.title || item.product || ""
-          ).trim();
-        }
-
-        return "";
-      })
-      .filter(Boolean);
-  }
-
-  if (typeof value === "string" && value.trim()) {
-    return value
-      .split(/[,;\n]/)
-      .map((item) => item.trim())
-      .filter(Boolean);
-  }
-
-  return [];
+  if (Array.isArray(value)) return value.filter(Boolean).join(", ");
+  if (typeof value === "string") return value;
+  return "";
 }
 
-function normalizePhone(phone) {
-  let number = String(phone || "").replace(/\D/g, "");
-
-  if (!number) return "";
-  if (number.startsWith("00")) number = number.slice(2);
-
-  if (number.startsWith("0")) {
-    number = `62${number.slice(1)}`;
-  } else if (number.startsWith("8")) {
-    number = `62${number}`;
-  }
-
-  if (
-    !number.startsWith("62") ||
-    number.length < 10 ||
-    number.length > 15
-  ) {
-    return "";
-  }
-
-  return number;
-}
-
-function getWhatsAppUrl(phone, businessName) {
-  const number = normalizePhone(phone);
-  if (!number) return null;
-
-  const message = encodeURIComponent(
-    `Halo, saya menemukan ${businessName} melalui LOKARA. Saya ingin bertanya tentang produk atau layanan yang tersedia.`
-  );
-
-  return `https://wa.me/${number}?text=${message}`;
-}
-
-function formatAddressForMaps(location) {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    location
-  )}`;
-}
-
-function normalizeBusiness(row, source) {
-  const category = normalizeCategory(row.category);
-
+function normalizeDirectory(row) {
   return {
-    ...row,
-    id: String(row.id),
-    source,
-    key: `${source}:${row.id}`,
-    name: String(row.name || "Usaha lokal").trim(),
-    category,
-    description: String(
-      row.description || "Informasi usaha belum tersedia."
-    ).trim(),
-    location: String(
-      row.location || "Lokasi belum dicantumkan"
-    ).trim(),
-    price: String(
-      row.price_range || "Tanyakan harga kepada pemilik"
-    ).trim(),
+    id: `directory-${row.id}`,
+    source_id: row.id,
+    source: "directory",
+    name: row.name || "Usaha Lokal",
+    slug: row.slug || "",
+    category: row.category || "UMKM",
+    description: row.description || "",
+    location: row.location || "",
+    price_range: row.price_range || "",
     contact_whatsapp: row.contact_whatsapp || "",
+    contact_email: row.contact_email || "",
     products: normalizeProducts(row.products),
     operating_hours: row.operating_hours || "",
     social_media: row.social_media || "",
+    image_url: row.image_url || null,
+    maps_url: row.maps_url || "",
+    created_at: row.created_at || null,
   };
+}
+
+function normalizeBusiness(row) {
+  return {
+    id: `business-${row.id}`,
+    source_id: row.id,
+    source: "business",
+    owner_id: row.owner_id || null,
+    name: row.name || "Usaha Lokal",
+    slug: row.slug || "",
+    category: row.category || "UMKM",
+    description: row.description || "",
+    location: row.location || "",
+    price_range: row.price_range || "",
+    contact_whatsapp: row.contact_whatsapp || "",
+    contact_email: row.contact_email || "",
+    products: normalizeProducts(row.products),
+    operating_hours: row.operating_hours || "",
+    social_media: row.social_media || "",
+    image_url: row.image_url || null,
+    maps_url: row.maps_url || "",
+    created_at: row.created_at || null,
+  };
+}
+
+function normalizePhone(value) {
+  let phone = cleanText(value).replace(/[^\d+]/g, "");
+  if (phone.startsWith("0")) phone = `62${phone.slice(1)}`;
+  if (phone.startsWith("+")) phone = phone.slice(1);
+  return phone;
+}
+
+function makeWhatsAppLink(phone, name) {
+  const normalized = normalizePhone(phone);
+  if (!normalized) return "";
+  const message = encodeURIComponent(
+    `Halo, saya menemukan ${name} melalui LOKARA. Saya ingin bertanya tentang produk atau layanan yang tersedia.`
+  );
+  return `https://wa.me/${normalized}?text=${message}`;
+}
+
+function makeMapsLink(item) {
+  const directLink = cleanText(item.maps_url);
+  if (directLink) return directLink;
+
+  const location = cleanText(item.location);
+  const query = [item.name, location].filter(Boolean).join(" ");
+  if (!query) return "";
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+function isSameBusiness(a, b) {
+  const sameName =
+    cleanText(a.name).toLowerCase() === cleanText(b.name).toLowerCase();
+
+  const locationA = cleanText(a.location).toLowerCase();
+  const locationB = cleanText(b.location).toLowerCase();
+
+  return sameName && (!locationA || !locationB || locationA === locationB);
+}
+
+function ImageArea({ item, large = false }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [item?.image_url]);
+
+  return (
+    <div className={large ? "umkm-modal-photo" : "umkm-photo"}>
+      {item?.image_url && !failed ? (
+        <img
+          src={item.image_url}
+          alt={`Foto ${item.name}`}
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <div className="umkm-photo-placeholder">
+          <span aria-hidden="true">🏪</span>
+          <span>Usaha Lokal</span>
+        </div>
+      )}
+
+      {!large && (
+        <span className="umkm-category">
+          {item?.category || "UMKM"}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export default function UmkmPage() {
   const [businesses, setBusinesses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
-  const [warningMessage, setWarningMessage] = useState("");
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("Semua");
-  const [selected, setSelected] = useState(null);
-  const [contactBusiness, setContactBusiness] = useState(null);
-  const [saved, setSaved] = useState([]);
-  const [userId, setUserId] = useState(null);
-  const [favoriteBusy, setFavoriteBusy] = useState([]);
-  const [toast, setToast] = useState("");
-
-  const loadBusinesses = useCallback(async (isActive = () => true) => {
-    setLoading(true);
-    setErrorMessage("");
-    setWarningMessage("");
-
-    try {
-      if (!supabase) {
-        throw new Error(
-          "Konfigurasi Supabase belum terbaca. Periksa .env.local."
-        );
-      }
-
-      const {
-        data: { session },
-        error: sessionError,
-      } = await supabase.auth.getSession();
-
-      if (sessionError) throw sessionError;
-      if (!isActive()) return;
-
-      const currentUser = session?.user || null;
-      setUserId(currentUser?.id || null);
-
-      const [directoryResult, accountResult] = await Promise.all([
-        supabase
-          .from("umkm_directory")
-          .select(
-            "id, slug, name, category, description, location, price_range, contact_whatsapp, products, operating_hours, social_media, created_at"
-          )
-          .eq("is_published", true)
-          .eq("consent_verified", true)
-          .order("name", { ascending: true }),
-
-        supabase
-          .from("umkm_businesses")
-          .select(
-            "id, name, category, description, location, price_range, contact_whatsapp, products, status, created_at"
-          )
-          .eq("status", "active")
-          .order("created_at", { ascending: false }),
-      ]);
-
-      if (!isActive()) return;
-
-      if (directoryResult.error && accountResult.error) {
-        throw new Error(
-          `Data UMKM gagal dimuat. ${directoryResult.error.message} ${accountResult.error.message}`
-        );
-      }
-
-      const directoryRows = directoryResult.error
-        ? []
-        : directoryResult.data || [];
-
-      const accountRows = accountResult.error
-        ? []
-        : accountResult.data || [];
-
-      // Profil akun aktif didahulukan jika nama usaha duplikat.
-      const combined = [
-        ...accountRows.map((row) => normalizeBusiness(row, "managed")),
-        ...directoryRows.map((row) => normalizeBusiness(row, "directory")),
-      ];
-
-      const seenNames = new Set();
-
-      const uniqueBusinesses = combined.filter((business) => {
-        const nameKey = business.name
-          .toLocaleLowerCase("id-ID")
-          .replace(/\s+/g, " ")
-          .trim();
-
-        if (seenNames.has(nameKey)) return false;
-
-        seenNames.add(nameKey);
-        return true;
-      });
-
-      setBusinesses(uniqueBusinesses);
-
-      if (directoryResult.error) {
-        setWarningMessage(
-          "Direktori UMKM wawancara belum tersedia. Jalankan skrip penyiapan direktori di Supabase."
-        );
-      } else if (accountResult.error) {
-        setWarningMessage(
-          "Sebagian profil UMKM milik akun belum dapat dimuat. Direktori publik tetap ditampilkan."
-        );
-      }
-
-      if (currentUser) {
-        const [managedFavorites, directoryFavorites] =
-          await Promise.all([
-            supabase
-              .from("umkm_favorites")
-              .select("business_id")
-              .eq("user_id", currentUser.id),
-
-            supabase
-              .from("umkm_directory_favorites")
-              .select("directory_business_id")
-              .eq("user_id", currentUser.id),
-          ]);
-
-        if (!isActive()) return;
-
-        const favoriteKeys = [];
-
-        if (!managedFavorites.error) {
-          favoriteKeys.push(
-            ...(managedFavorites.data || []).map(
-              (item) => `managed:${item.business_id}`
-            )
-          );
-        }
-
-        if (!directoryFavorites.error) {
-          favoriteKeys.push(
-            ...(directoryFavorites.data || []).map(
-              (item) => `directory:${item.directory_business_id}`
-            )
-          );
-        }
-
-        setSaved(favoriteKeys);
-
-        if (managedFavorites.error || directoryFavorites.error) {
-          setWarningMessage((current) =>
-            current ||
-            "Sebagian data favorit belum dapat dimuat. Periksa kebijakan RLS tabel favorit di Supabase."
-          );
-        }
-      } else {
-        setSaved([]);
-      }
-    } catch (error) {
-      if (!isActive()) return;
-
-      console.error("Gagal memuat direktori UMKM:", error);
-      setErrorMessage(
-        error?.message || "Direktori UMKM gagal dimuat. Silakan coba lagi."
-      );
-    } finally {
-      if (isActive()) setLoading(false);
-    }
-  }, []);
+  const [activeCategory, setActiveCategory] = useState("Semua");
+  const [showFavorites, setShowFavorites] = useState(false);
+  const [favorites, setFavorites] = useState([]);
+  const [selectedBusiness, setSelectedBusiness] = useState(null);
+  const [user, setUser] = useState(null);
+  const [userRole, setUserRole] = useState("");
 
   useEffect(() => {
     let active = true;
 
-    loadBusinesses(() => active);
+    try {
+      const saved = window.localStorage.getItem(FAVORITES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && active) setFavorites(parsed);
+      }
+    } catch (error) {
+      console.warn("Favorit lokal tidak dapat dibaca:", error);
+    }
+
+    async function loadUser() {
+      const { data, error } = await supabase.auth.getUser();
+
+      if (!active) return;
+
+      if (error || !data?.user) {
+        setUser(null);
+        setUserRole("");
+        return;
+      }
+
+      setUser(data.user);
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", data.user.id)
+        .maybeSingle();
+
+      if (!active) return;
+
+      if (profileError) {
+        console.error("Gagal memuat role pengguna:", profileError);
+        setUserRole("");
+      } else {
+        setUserRole(profile?.role || "");
+      }
+    }
+
+    loadUser();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+
+      const nextUser = session?.user || null;
+      setUser(nextUser);
+
+      if (!nextUser) {
+        setUserRole("");
+      } else {
+        Promise.resolve().then(async () => {
+          const { data: profile, error } = await supabase
+            .from("profiles")
+            .select("role")
+            .eq("id", nextUser.id)
+            .maybeSingle();
+
+          if (!active) return;
+
+          if (error) {
+            console.error("Gagal memuat role pengguna:", error);
+            setUserRole("");
+          } else {
+            setUserRole(profile?.role || "");
+          }
+        });
+      }
+    });
 
     return () => {
       active = false;
+      subscription?.unsubscribe();
     };
+  }, []);
+
+  const loadBusinesses = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage("");
+
+    try {
+      const [directoryResult, businessResult] = await Promise.all([
+        supabase
+          .from("umkm_directory")
+          .select("*")
+          .eq("is_published", true)
+          .eq("consent_verified", true),
+
+        supabase
+          .from("umkm_businesses")
+          .select("*")
+          .eq("status", "active"),
+      ]);
+
+      if (directoryResult.error && businessResult.error) {
+        throw new Error(
+          `${directoryResult.error.message}; ${businessResult.error.message}`
+        );
+      }
+
+      if (directoryResult.error) {
+        console.error("Direktori UMKM:", directoryResult.error);
+      }
+
+      if (businessResult.error) {
+        console.error("Profil pemilik UMKM:", businessResult.error);
+      }
+
+      const directoryRows = (directoryResult.data || []).map(
+        normalizeDirectory
+      );
+      const businessRows = (businessResult.data || []).map(
+        normalizeBusiness
+      );
+
+      const merged = [...businessRows];
+
+      for (const directoryItem of directoryRows) {
+        const existingIndex = merged.findIndex((businessItem) =>
+          isSameBusiness(businessItem, directoryItem)
+        );
+
+        if (existingIndex === -1) {
+          merged.push(directoryItem);
+          continue;
+        }
+
+        const existing = merged[existingIndex];
+
+        merged[existingIndex] = {
+          ...directoryItem,
+          ...existing,
+          image_url: existing.image_url || directoryItem.image_url || null,
+          maps_url: existing.maps_url || directoryItem.maps_url || "",
+          contact_whatsapp:
+            existing.contact_whatsapp || directoryItem.contact_whatsapp || "",
+          contact_email:
+            existing.contact_email || directoryItem.contact_email || "",
+          products: existing.products || directoryItem.products || "",
+          operating_hours:
+            existing.operating_hours || directoryItem.operating_hours || "",
+          social_media:
+            existing.social_media || directoryItem.social_media || "",
+          description: existing.description || directoryItem.description || "",
+          location: existing.location || directoryItem.location || "",
+          price_range: existing.price_range || directoryItem.price_range || "",
+        };
+      }
+
+      merged.sort((a, b) =>
+        cleanText(a.name).localeCompare(cleanText(b.name), "id")
+      );
+
+      setBusinesses(merged);
+    } catch (error) {
+      console.error("Gagal memuat UMKM:", error);
+      setErrorMessage(
+        error?.message || "Terjadi kesalahan saat mengambil data UMKM."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBusinesses();
   }, [loadBusinesses]);
 
-  useEffect(() => {
-    if (!selected && !contactBusiness) return undefined;
+  const categories = useMemo(() => {
+    const values = businesses
+      .map((item) => cleanText(item.category))
+      .filter(Boolean);
 
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    function handleKeyDown(event) {
-      if (event.key === "Escape") {
-        setSelected(null);
-        setContactBusiness(null);
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [selected, contactBusiness]);
-
-  useEffect(() => {
-    if (!toast) return undefined;
-
-    const timeout = window.setTimeout(() => setToast(""), 3200);
-    return () => window.clearTimeout(timeout);
-  }, [toast]);
+    return ["Semua", ...new Set(values)];
+  }, [businesses]);
 
   const filteredBusinesses = useMemo(() => {
-    const keyword = search.trim().toLocaleLowerCase("id-ID");
+    const keyword = search.trim().toLowerCase();
 
-    return businesses.filter((business) => {
+    return businesses.filter((item) => {
       const matchesCategory =
-        category === "Semua" || business.category === category;
+        activeCategory === "Semua" || item.category === activeCategory;
+
+      const matchesFavorite =
+        !showFavorites || favorites.includes(item.id);
 
       const searchable = [
-        business.name,
-        business.category,
-        business.description,
-        business.location,
-        business.price,
-        ...business.products,
+        item.name,
+        item.category,
+        item.description,
+        item.location,
+        item.products,
       ]
+        .map(cleanText)
         .join(" ")
-        .toLocaleLowerCase("id-ID");
+        .toLowerCase();
 
       return (
         matchesCategory &&
+        matchesFavorite &&
         (!keyword || searchable.includes(keyword))
       );
     });
-  }, [businesses, category, search]);
+  }, [businesses, search, activeCategory, showFavorites, favorites]);
 
-  async function toggleSaved(business) {
-    if (!userId) {
-      window.location.assign("/login?next=%2Fumkm");
-      return;
-    }
+  function toggleFavorite(item) {
+    const nextFavorites = favorites.includes(item.id)
+      ? favorites.filter((id) => id !== item.id)
+      : [...favorites, item.id];
 
-    if (favoriteBusy.includes(business.key)) return;
-
-    setFavoriteBusy((current) => [...current, business.key]);
+    setFavorites(nextFavorites);
 
     try {
-      const isSaved = saved.includes(business.key);
-      let result;
-
-      if (business.source === "directory") {
-        result = isSaved
-          ? await supabase
-              .from("umkm_directory_favorites")
-              .delete()
-              .eq("user_id", userId)
-              .eq("directory_business_id", business.id)
-          : await supabase
-              .from("umkm_directory_favorites")
-              .insert({
-                user_id: userId,
-                directory_business_id: business.id,
-              });
-      } else {
-        result = isSaved
-          ? await supabase
-              .from("umkm_favorites")
-              .delete()
-              .eq("user_id", userId)
-              .eq("business_id", business.id)
-          : await supabase
-              .from("umkm_favorites")
-              .insert({
-                user_id: userId,
-                business_id: business.id,
-              });
-      }
-
-      if (result.error) throw result.error;
-
-      setSaved((current) =>
-        isSaved
-          ? current.filter((key) => key !== business.key)
-          : [...current, business.key]
-      );
-
-      setToast(
-        isSaved ? "Dihapus dari favorit." : "Disimpan ke favorit."
+      window.localStorage.setItem(
+        FAVORITES_KEY,
+        JSON.stringify(nextFavorites)
       );
     } catch (error) {
-      console.error("Gagal memperbarui favorit:", error);
-
-      setToast(
-        "Favorit belum bisa diperbarui. Periksa izin tabel favorit di Supabase."
-      );
-    } finally {
-      setFavoriteBusy((current) =>
-        current.filter((key) => key !== business.key)
-      );
+      console.warn("Favorit tidak dapat disimpan:", error);
     }
-  }
-
-  function resetFilters() {
-    setSearch("");
-    setCategory("Semua");
   }
 
   return (
-    <main className="min-h-screen bg-[#f7f9fc] text-slate-900">
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-          <a
-            href="/"
-            aria-label="LOKARA, beranda"
-            className="text-2xl font-black tracking-[-0.06em] text-[#10264a]"
-          >
-            LOKARA<span className="text-blue-600">.</span>
-          </a>
+    <>
+      <style>{styles}</style>
 
-          <nav
-            aria-label="Navigasi utama"
-            className="hidden items-center gap-7 text-sm font-semibold md:flex"
-          >
-            <a href="/" className="text-slate-500 hover:text-blue-800">
-              Beranda
-            </a>
-            <a
-              href="/umkm"
-              aria-current="page"
-              className="text-blue-800"
-            >
-              Jelajahi UMKM
-            </a>
-            <a
-              href="/kolaborasi"
-              className="text-slate-500 hover:text-blue-800"
-            >
-              Kolaborasi
-            </a>
-            <a
-              href="/asisten"
-              className="text-slate-500 hover:text-blue-800"
-            >
-              Asisten AI
-            </a>
-          </nav>
+      <main className="umkm-page">
+        <div className="umkm-container">
+          <header className="umkm-nav">
+            <Link className="umkm-brand" href="/">
+              LOKARA.
+            </Link>
 
-          <AccountMenu />
-        </div>
+            <nav className="umkm-navlinks" aria-label="Navigasi utama">
+              <Link href="/">Beranda</Link>
 
-        <nav
-          aria-label="Navigasi seluler"
-          className="flex gap-5 overflow-x-auto border-t border-slate-100 px-4 py-3 text-sm font-semibold md:hidden"
-        >
-          <a href="/" className="shrink-0 text-slate-500">
-            Beranda
-          </a>
-          <a
-            href="/umkm"
-            aria-current="page"
-            className="shrink-0 text-blue-800"
-          >
-            Jelajahi UMKM
-          </a>
-          <a href="/kolaborasi" className="shrink-0 text-slate-500">
-            Kolaborasi
-          </a>
-          <a href="/asisten" className="shrink-0 text-slate-500">
-            Asisten AI
-          </a>
-        </nav>
-      </header>
+              <Link href="/umkm" className="active" aria-current="page">
+                Jelajahi UMKM
+              </Link>
 
-      <section className="relative overflow-hidden border-b border-blue-100 bg-white">
-        <div className="absolute -right-28 -top-32 h-96 w-96 rounded-full bg-blue-100/70 blur-3xl" />
-        <div className="absolute -bottom-40 left-1/3 h-80 w-80 rounded-full bg-cyan-100/60 blur-3xl" />
+              <Link href="/peta-umkm">Peta UMKM</Link>
 
-        <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-5 py-14 sm:px-6 md:py-20 lg:grid-cols-[1.1fr_0.9fr] lg:px-8 lg:py-24">
-          <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold uppercase tracking-[0.16em] text-blue-900">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              Direktori usaha lokal
-            </p>
+              {user && userRole === "pemilik_umkm" && (
+                <>
+                  <Link href="/kolaborasi">Kolaborasi</Link>
+                  <Link href="/asisten">Asisten AI</Link>
+                </>
+              )}
+            </nav>
 
-            <h1 className="mt-6 max-w-3xl text-4xl font-black leading-[1.08] tracking-[-0.045em] text-[#10264a] sm:text-5xl lg:text-6xl">
-              Temukan usaha lokal yang tepat untuk kebutuhanmu.
+            <div className="umkm-account-actions">
+              {user && userRole === "pemilik_umkm" ? (
+                <Link className="umkm-login primary" href="/dashboard">
+                  Dashboard
+                </Link>
+              ) : !user ? (
+                <Link className="umkm-login" href="/login">
+                  Masuk
+                </Link>
+              ) : null}
+            </div>
+          </header>
+
+          <section className="umkm-hero">
+            <div className="umkm-eyebrow">EKOSISTEM USAHA LOKAL</div>
+
+            <h1>
+              Temukan usaha lokal.
+              <br />
+              Dukung pertumbuhannya.
             </h1>
 
-            <p className="mt-6 max-w-2xl text-base leading-8 text-slate-600 sm:text-lg">
-              Jelajahi produk dan layanan UMKM sekitar Sekaran dan Semarang.
-              Cari berdasarkan kategori, kenali detail usaha, lalu hubungi
-              pemilik melalui kontak yang tersedia.
+            <p>
+              Jelajahi produk dan layanan UMKM di sekitar Anda. Satu pilihan
+              kecil dapat membantu usaha lokal tumbuh lebih besar.
             </p>
 
-            <div className="mt-8 flex flex-wrap gap-3">
-              <a
-                href="#daftar-umkm"
-                className="inline-flex items-center justify-center rounded-xl bg-[#123b7a] px-5 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-950/15 transition hover:-translate-y-0.5 hover:bg-[#0e2f63]"
-              >
-                Jelajahi direktori ↓
-              </a>
-              <a
-                href="/kolaborasi"
-                className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50"
-              >
-                Temukan peluang kolaborasi ↗
-              </a>
+            <div className="umkm-pills">
+              <span className="umkm-pill">✓ Usaha lokal</span>
+              <span className="umkm-pill">✓ Informasi produk</span>
+              <span className="umkm-pill">✓ Kontak langsung</span>
             </div>
-          </div>
+          </section>
 
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            {[
-              {
-                title: "Kuliner",
-                category: "Makanan & Minuman",
-              },
-              {
-                title: "Florist",
-                category: "Florist & Hadiah",
-              },
-              {
-                title: "Fashion",
-                category: "Fashion",
-              },
-              {
-                title: "Jasa",
-                category: "Jasa",
-              },
-            ].map((item) => {
-              const meta = CATEGORY_META[item.category];
+          <section className="umkm-section">
+            <div className="umkm-section-top">
+              <div>
+                <div className="umkm-eyebrow-blue">DIREKTORI LOKAL</div>
+                <h2>Jelajahi UMKM</h2>
 
-              return (
-                <button
-                  key={item.title}
-                  type="button"
-                  onClick={() => {
-                    setCategory(item.category);
-                    document
-                      .getElementById("daftar-umkm")
-                      ?.scrollIntoView({ behavior: "smooth" });
-                  }}
-                  className="group relative min-h-40 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 text-left"
-                >
-                  <img
-                    src={meta.image}
-                    alt=""
-                    loading="lazy"
-                    className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-110"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
-                  <div className="relative flex min-h-40 flex-col justify-end p-4 text-white">
-                    <span className="text-2xl">{meta.emoji}</span>
-                    <span className="mt-2 font-bold">{item.title}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+                <p className="umkm-muted">
+                  Temukan usaha, lihat informasi produknya, lalu hubungi
+                  pemilik secara langsung.
+                </p>
+              </div>
 
-      <section
-        id="daftar-umkm"
-        className="mx-auto max-w-7xl scroll-mt-36 px-4 py-12 sm:px-6 md:py-16 lg:px-8"
-      >
-        <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-700">
-              Jelajahi
-            </p>
-            <h2 className="mt-2 text-3xl font-black tracking-tight text-[#10264a] sm:text-4xl">
-              UMKM di sekitarmu
-            </h2>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-600 sm:text-base">
-              Cari berdasarkan nama usaha, kategori, produk, layanan, atau
-              lokasi.
-            </p>
-          </div>
-
-          <p className="text-sm font-semibold text-slate-500">
-            {loading
-              ? "Memuat direktori…"
-              : `${filteredBusinesses.length} usaha ditemukan`}
-          </p>
-        </div>
-
-        <div className="mt-7 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_240px_auto]">
-            <label className="relative block">
-              <span className="sr-only">Cari UMKM</span>
-              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-lg text-slate-400">
-                ⌕
-              </span>
               <input
+                className="umkm-search"
                 type="search"
+                placeholder="Cari nama usaha, produk, atau lokasi..."
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Cari usaha, produk, atau lokasi…"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3.5 pl-11 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-100"
+                aria-label="Cari UMKM"
               />
-            </label>
+            </div>
 
-            <label>
-              <span className="sr-only">Filter kategori</span>
-              <select
-                value={category}
-                onChange={(event) => setCategory(event.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
-              >
-                {CATEGORIES.map((item) => (
-                  <option key={item} value={item}>
-                    {item === "Semua" ? "Semua kategori" : item}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="rounded-xl border border-slate-200 px-4 py-3.5 text-sm font-bold text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-800"
-            >
-              Reset filter
-            </button>
-          </div>
-
-          <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
-            {CATEGORIES.map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setCategory(item)}
-                aria-pressed={category === item}
-                className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition ${
-                  category === item
-                    ? "bg-[#123b7a] text-white"
-                    : "border border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-800"
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {warningMessage && (
-          <div
-            role="status"
-            className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900"
-          >
-            {warningMessage}
-          </div>
-        )}
-
-        {errorMessage && (
-          <div
-            role="alert"
-            className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-4 text-sm leading-6 text-rose-800"
-          >
-            <p className="font-bold">Direktori belum dapat dimuat.</p>
-            <p className="mt-1">{errorMessage}</p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-3 rounded-lg bg-rose-700 px-4 py-2 font-bold text-white hover:bg-rose-800"
-            >
-              Coba muat ulang
-            </button>
-          </div>
-        )}
-
-        {loading ? (
-          <div className="mt-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {Array.from({ length: 6 }, (_, index) => (
-              <div
-                key={index}
-                className="overflow-hidden rounded-3xl border border-slate-200 bg-white"
-              >
-                <div className="h-44 animate-pulse bg-slate-100" />
-                <div className="space-y-3 p-5">
-                  <div className="h-4 w-1/3 animate-pulse rounded bg-slate-100" />
-                  <div className="h-6 w-2/3 animate-pulse rounded bg-slate-100" />
-                  <div className="h-4 w-full animate-pulse rounded bg-slate-100" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : filteredBusinesses.length > 0 ? (
-          <div className="mt-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {filteredBusinesses.map((business) => {
-              const meta =
-                CATEGORY_META[business.category] || CATEGORY_META.Lainnya;
-              const isSaved = saved.includes(business.key);
-              const busy = favoriteBusy.includes(business.key);
-
-              return (
-                <article
-                  key={business.key}
-                  className="group flex min-w-0 flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:border-blue-200 hover:shadow-xl hover:shadow-blue-950/5"
+            <div className="umkm-filters">
+              {categories.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  className={`umkm-filter ${
+                    activeCategory === category ? "active" : ""
+                  }`}
+                  onClick={() => setActiveCategory(category)}
                 >
-                  <div className="relative h-48 overflow-hidden bg-slate-100">
-                    <img
-                      src={meta.image}
-                      alt={`Foto ilustratif kategori ${business.category}`}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-slate-950/10" />
+                  {category}
+                </button>
+              ))}
 
-                    <span className="absolute left-4 top-4 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-blue-950">
-                      {business.category}
-                    </span>
+              <button
+                type="button"
+                className={`umkm-filter ${showFavorites ? "active" : ""}`}
+                onClick={() => setShowFavorites((current) => !current)}
+              >
+                ♡ Favorit saya
+              </button>
+            </div>
 
-                    <button
-                      type="button"
-                      onClick={() => toggleSaved(business)}
-                      disabled={busy}
-                      aria-label={
-                        isSaved
-                          ? `Hapus ${business.name} dari favorit`
-                          : `Simpan ${business.name} ke favorit`
-                      }
-                      aria-pressed={isSaved}
-                      className={`absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border shadow-sm transition ${
-                        isSaved
-                          ? "border-blue-800 bg-blue-800 text-white"
-                          : "border-white/80 bg-white/95 text-slate-600 hover:border-blue-200 hover:text-blue-800"
-                      }`}
-                    >
-                      {busy ? "…" : isSaved ? "♥" : "♡"}
-                    </button>
+            {loading ? (
+              <div className="umkm-state">Memuat direktori UMKM...</div>
+            ) : errorMessage ? (
+              <div className="umkm-state">
+                <strong>Data belum berhasil dimuat</strong>
+                <div>{errorMessage}</div>
 
-                    <span className="absolute bottom-4 left-4 text-3xl">
-                      {meta.emoji}
-                    </span>
-                  </div>
+                <button
+                  className="umkm-button primary umkm-retry"
+                  type="button"
+                  onClick={loadBusinesses}
+                >
+                  Coba lagi
+                </button>
+              </div>
+            ) : filteredBusinesses.length === 0 ? (
+              <div className="umkm-state">
+                <strong>
+                  {showFavorites
+                    ? "Belum ada UMKM favorit"
+                    : "UMKM tidak ditemukan"}
+                </strong>
 
-                  <div className="flex flex-1 flex-col p-5 sm:p-6">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-blue-50 px-3 py-1 text-[11px] font-bold text-blue-800">
-                        {business.source === "directory"
-                          ? "Direktori LOKARA"
-                          : "Profil pemilik"}
-                      </span>
-                    </div>
+                <div>
+                  {showFavorites
+                    ? "Tekan ikon hati pada kartu usaha untuk menyimpannya sebagai favorit."
+                    : "Coba gunakan kata kunci lain atau pilih kategori Semua."}
+                </div>
 
-                    <h3 className="mt-4 text-xl font-black leading-snug tracking-tight text-[#10264a]">
-                      {business.name}
-                    </h3>
+                {(search || activeCategory !== "Semua" || showFavorites) && (
+                  <button
+                    className="umkm-button primary umkm-retry"
+                    type="button"
+                    onClick={() => {
+                      setSearch("");
+                      setActiveCategory("Semua");
+                      setShowFavorites(false);
+                    }}
+                  >
+                    Reset filter
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <p className="umkm-muted" style={{ marginBottom: 18 }}>
+                  Menampilkan {filteredBusinesses.length} usaha lokal
+                </p>
 
-                    <p className="mt-2 line-clamp-3 min-h-[4.5rem] text-sm leading-6 text-slate-600">
-                      {business.description}
-                    </p>
+                <div className="umkm-grid">
+                  {filteredBusinesses.map((item) => {
+                    const isFavorite = favorites.includes(item.id);
+                    const whatsappLink = makeWhatsAppLink(
+                      item.contact_whatsapp,
+                      item.name
+                    );
 
-                    <p className="mt-4 flex items-start gap-2 text-sm leading-6 text-slate-500">
-                      <span aria-hidden="true">⌖</span>
-                      <span className="line-clamp-2">{business.location}</span>
-                    </p>
+                    return (
+                      <article className="umkm-card" key={item.id}>
+                        <div style={{ position: "relative" }}>
+                          <ImageArea item={item} />
 
-                    {business.products.length > 0 && (
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        {business.products.slice(0, 3).map((product, index) => (
-                          <span
-                            key={`${business.key}-${index}`}
-                            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600"
+                          <button
+                            type="button"
+                            className={`umkm-fav ${
+                              isFavorite ? "selected" : ""
+                            }`}
+                            aria-label={
+                              isFavorite
+                                ? "Hapus dari favorit"
+                                : "Tambahkan ke favorit"
+                            }
+                            title={
+                              isFavorite
+                                ? "Hapus dari favorit"
+                                : "Tambahkan ke favorit"
+                            }
+                            onClick={() => toggleFavorite(item)}
                           >
-                            {product}
-                          </span>
-                        ))}
-                        {business.products.length > 3 && (
-                          <span className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-500">
-                            +{business.products.length - 3}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                            {isFavorite ? "♥" : "♡"}
+                          </button>
+                        </div>
 
-                    <div className="mt-auto border-t border-slate-100 pt-4">
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                        Kisaran harga
-                      </p>
-                      <p className="mt-1 text-sm font-bold text-blue-900">
-                        {business.price}
-                      </p>
+                        <div className="umkm-card-content">
+                          <h3>{item.name}</h3>
 
-                      <div className="mt-5 grid grid-cols-2 gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setSelected(business)}
-                          className="rounded-xl border border-slate-200 px-3 py-3 text-sm font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800"
-                        >
-                          Lihat detail
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setContactBusiness(business)}
-                          className="rounded-xl bg-[#123b7a] px-3 py-3 text-sm font-bold text-white transition hover:bg-[#0e2f63]"
-                        >
-                          Hubungi usaha
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="mt-8 rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center sm:px-12">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-3xl">
-              ⌕
-            </div>
-            <h3 className="mt-5 text-xl font-black text-[#10264a]">
-              Belum ada usaha yang cocok
-            </h3>
-            <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-600">
-              Coba kata kunci atau kategori lain. Data baru akan muncul
-              setelah profil usaha dipublikasikan atau dimasukkan ke direktori.
-            </p>
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="mt-5 rounded-xl bg-[#123b7a] px-5 py-3 text-sm font-bold text-white hover:bg-[#0e2f63]"
-            >
-              Tampilkan semua usaha
-            </button>
-          </div>
-        )}
-      </section>
+                          <div className="umkm-location">
+                            📍 {item.location || "Lokasi belum dicantumkan"}
+                          </div>
 
-      <section className="px-4 pb-16 sm:px-6 lg:px-8">
-        <div className="mx-auto flex max-w-7xl flex-col gap-6 rounded-[2rem] bg-[#10264a] px-6 py-8 text-white sm:px-10 md:flex-row md:items-center md:justify-between md:py-10">
-          <div className="max-w-2xl">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-200">
-              Tumbuh bersama
-            </p>
-            <h2 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">
-              Punya usaha lokal? Bawa usahamu lebih dekat ke pelanggan.
-            </h2>
-            <p className="mt-3 text-sm leading-7 text-blue-100">
-              Buat akun pemilik UMKM untuk mengelola profil dan menampilkan
-              informasi usaha yang siap dipublikasikan.
-            </p>
-          </div>
-          <a
-            href="/login"
-            className="inline-flex shrink-0 items-center justify-center rounded-xl bg-white px-5 py-3.5 text-sm font-bold text-[#123b7a] transition hover:bg-blue-50"
-          >
-            Mulai dengan LOKARA →
-          </a>
+                          <p className="umkm-description">
+                            {item.description ||
+                              (item.products
+                                ? `Produk: ${item.products}`
+                                : "Informasi usaha lokal di LOKARA.")}
+                          </p>
+
+                          {item.price_range && (
+                            <div className="umkm-price">
+                              {item.price_range}
+                            </div>
+                          )}
+
+                          <div className="umkm-card-actions">
+                            <button
+                              type="button"
+                              className="umkm-button primary"
+                              onClick={() => setSelectedBusiness(item)}
+                            >
+                              Lihat detail
+                            </button>
+
+                            {whatsappLink ? (
+                              <a
+                                className="umkm-button"
+                                href={whatsappLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                WhatsApp
+                              </a>
+                            ) : (
+                              <button
+                                className="umkm-button"
+                                type="button"
+                                disabled
+                                title="Nomor WhatsApp belum tersedia"
+                              >
+                                WhatsApp
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </section>
         </div>
-      </section>
 
-      <footer className="border-t border-slate-200 bg-white px-5 py-7 text-center text-sm text-slate-500">
-        <p className="font-bold text-[#10264a]">
-          LOKARA<span className="text-blue-600">.</span>
-        </p>
-        <p className="mt-2">
-          Ekosistem digital untuk UMKM lokal. Tumbuh bersama.
-        </p>
-      </footer>
+        <footer className="umkm-footer">
+          <div className="umkm-container umkm-footer-inner">
+            <div>
+              <Link className="umkm-brand" href="/">
+                LOKARA.
+              </Link>
+              <p>Usaha Lokal, Peluang Lebih Besar.</p>
+            </div>
 
-      {selected && (
-        <div
-          className="fixed inset-0 z-[60] flex items-end justify-center bg-[#0b1730]/55 p-0 backdrop-blur-sm sm:items-center sm:p-5"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setSelected(null);
-          }}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="business-detail-title"
-            className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+            <p>© 2026 LOKARA</p>
+          </div>
+        </footer>
+
+        {selectedBusiness && (
+          <div
+            className="umkm-modal-backdrop"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) {
+                setSelectedBusiness(null);
+              }
+            }}
           >
-            <div className="relative flex min-h-40 items-center justify-between overflow-hidden bg-gradient-to-br from-blue-100 to-sky-50 px-6 py-7 sm:px-8">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-800">
-                  {selected.category}
-                </p>
-                <h2
-                  id="business-detail-title"
-                  className="mt-2 text-2xl font-black tracking-tight text-[#10264a] sm:text-3xl"
-                >
-                  {selected.name}
-                </h2>
-                <p className="mt-2 text-sm text-slate-600">
-                  {selected.source === "directory"
-                    ? "Direktori UMKM LOKARA"
-                    : "Profil pemilik UMKM"}
-                </p>
-              </div>
+            <section
+              className="umkm-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="umkm-modal-title"
+            >
               <button
                 type="button"
-                onClick={() => setSelected(null)}
-                aria-label="Tutup detail usaha"
-                className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-700 shadow-sm hover:bg-slate-50"
+                className="umkm-modal-close"
+                aria-label="Tutup detail"
+                onClick={() => setSelectedBusiness(null)}
               >
-                ✕
+                ×
               </button>
-            </div>
 
-            <div className="p-6 sm:p-8">
-              <p className="text-sm leading-7 text-slate-600">
-                {selected.description}
-              </p>
+              <ImageArea item={selectedBusiness} large />
 
-              <div className="mt-6 grid gap-4 sm:grid-cols-2">
-                <div className="rounded-2xl border border-slate-200 p-4">
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Kisaran harga
-                  </p>
-                  <p className="mt-2 text-sm font-bold text-[#10264a]">
-                    {selected.price}
-                  </p>
+              <div className="umkm-modal-body">
+                <div className="umkm-eyebrow-blue">
+                  {selectedBusiness.category || "USAHA LOKAL"}
                 </div>
-                <div className="rounded-2xl border border-slate-200 p-4">
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Jam operasional
-                  </p>
-                  <p className="mt-2 text-sm font-bold text-[#10264a]">
-                    {selected.operating_hours || "Belum dicantumkan"}
-                  </p>
-                </div>
-              </div>
 
-              <div className="mt-4 rounded-2xl border border-slate-200 p-4">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Lokasi
+                <h2 id="umkm-modal-title">{selectedBusiness.name}</h2>
+
+                <p className="umkm-muted">
+                  {selectedBusiness.description ||
+                    "Informasi usaha lokal di LOKARA."}
                 </p>
-                <p className="mt-2 text-sm leading-6 text-slate-700">
-                  {selected.location}
-                </p>
-                {selected.location &&
-                  selected.location !== "Lokasi belum dicantumkan" && (
+
+                <div className="umkm-detail-row">
+                  <div className="umkm-detail-label">Lokasi</div>
+                  <div className="umkm-detail-value">
+                    {selectedBusiness.location || "Belum dicantumkan"}
+                  </div>
+                </div>
+
+                <div className="umkm-detail-row">
+                  <div className="umkm-detail-label">
+                    Produk atau layanan
+                  </div>
+                  <div className="umkm-detail-value">
+                    {selectedBusiness.products || "Belum dicantumkan"}
+                  </div>
+                </div>
+
+                <div className="umkm-detail-row">
+                  <div className="umkm-detail-label">Rentang harga</div>
+                  <div className="umkm-detail-value">
+                    {selectedBusiness.price_range ||
+                      "Hubungi pemilik usaha"}
+                  </div>
+                </div>
+
+                <div className="umkm-detail-row">
+                  <div className="umkm-detail-label">Jam operasional</div>
+                  <div className="umkm-detail-value">
+                    {selectedBusiness.operating_hours ||
+                      "Belum dicantumkan"}
+                  </div>
+                </div>
+
+                {selectedBusiness.contact_email && (
+                  <div className="umkm-detail-row">
+                    <div className="umkm-detail-label">Email</div>
+                    <div className="umkm-detail-value">
+                      <a href={`mailto:${selectedBusiness.contact_email}`}>
+                        {selectedBusiness.contact_email}
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {selectedBusiness.social_media && (
+                  <div className="umkm-detail-row">
+                    <div className="umkm-detail-label">Media sosial</div>
+                    <div className="umkm-detail-value">
+                      {selectedBusiness.social_media}
+                    </div>
+                  </div>
+                )}
+
+                <div className="umkm-card-actions" style={{ marginTop: 22 }}>
+                  {makeWhatsAppLink(
+                    selectedBusiness.contact_whatsapp,
+                    selectedBusiness.name
+                  ) && (
                     <a
-                      href={formatAddressForMaps(selected.location)}
+                      className="umkm-button primary"
+                      href={makeWhatsAppLink(
+                        selectedBusiness.contact_whatsapp,
+                        selectedBusiness.name
+                      )}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="mt-3 inline-flex text-sm font-bold text-blue-800 hover:underline"
                     >
-                      Lihat peta ↗
+                      Hubungi via WhatsApp
                     </a>
                   )}
-              </div>
 
-              {selected.products.length > 0 && (
-                <div className="mt-5">
-                  <h3 className="font-bold text-[#10264a]">
-                    Produk atau layanan
-                  </h3>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {selected.products.map((product, index) => (
-                      <span
-                        key={`${selected.key}-${index}`}
-                        className="rounded-full bg-slate-100 px-3 py-2 text-sm text-slate-700"
-                      >
-                        {product}
-                      </span>
-                    ))}
-                  </div>
+                  {makeMapsLink(selectedBusiness) && (
+                    <a
+                      className="umkm-button"
+                      href={makeMapsLink(selectedBusiness)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Lihat di Google Maps
+                    </a>
+                  )}
                 </div>
-              )}
-
-              {selected.social_media && (
-                <p className="mt-5 text-sm leading-6 text-slate-600">
-                  <span className="font-bold text-[#10264a]">
-                    Media sosial/katalog:{" "}
-                  </span>
-                  {selected.social_media}
-                </p>
-              )}
-
-              <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                <button
-                  type="button"
-                  onClick={() => setSelected(null)}
-                  className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50"
-                >
-                  Tutup
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setContactBusiness(selected);
-                    setSelected(null);
-                  }}
-                  className="rounded-xl bg-[#123b7a] px-5 py-3 text-sm font-bold text-white hover:bg-[#0e2f63]"
-                >
-                  Lihat kontak usaha
-                </button>
               </div>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {contactBusiness && (
-        <div
-          className="fixed inset-0 z-[70] flex items-end justify-center bg-[#0b1730]/60 p-0 backdrop-blur-sm sm:items-center sm:p-5"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setContactBusiness(null);
-            }
-          }}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="contact-business-title"
-            className="w-full max-w-md rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl sm:p-8"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">
-                  Kontak usaha
-                </p>
-                <h2
-                  id="contact-business-title"
-                  className="mt-2 text-2xl font-black tracking-tight text-[#10264a]"
-                >
-                  {contactBusiness.name}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setContactBusiness(null)}
-                aria-label="Tutup kontak"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
-              >
-                ✕
-              </button>
-            </div>
-
-            <p className="mt-4 text-sm leading-7 text-slate-600">
-              Hubungi pemilik untuk bertanya tentang ketersediaan produk,
-              layanan, harga, atau cara pemesanan.
-            </p>
-
-            {getWhatsAppUrl(
-              contactBusiness.contact_whatsapp,
-              contactBusiness.name
-            ) ? (
-              <a
-                href={getWhatsAppUrl(
-                  contactBusiness.contact_whatsapp,
-                  contactBusiness.name
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setContactBusiness(null)}
-                className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl bg-emerald-600 px-5 py-4 text-sm font-bold text-white transition hover:bg-emerald-700"
-              >
-                ☏ Lanjutkan ke WhatsApp
-              </a>
-            ) : (
-              <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                <p className="text-sm font-bold text-slate-800">
-                  Kontak WhatsApp belum tersedia
-                </p>
-                <p className="mt-2 text-sm leading-6 text-slate-600">
-                  Pemilik belum mencantumkan nomor WhatsApp yang valid.
-                  Tidak ada nomor yang dibuat secara otomatis.
-                </p>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setContactBusiness(null)}
-              className="mt-4 w-full rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50"
-            >
-              Tutup
-            </button>
-          </section>
-        </div>
-      )}
-
-      {toast && (
-        <div
-          role="status"
-          className="fixed bottom-5 left-1/2 z-[80] -translate-x-1/2 rounded-xl bg-[#10264a] px-5 py-3 text-sm font-semibold text-white shadow-xl"
-        >
-          {toast}
-        </div>
-      )}
-    </main>
+            </section>
+          </div>
+        )}
+      </main>
+    </>
   );
 }
